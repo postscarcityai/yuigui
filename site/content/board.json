@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-08T14:05:57.586Z",
+  "updated": "2026-11-16T04:35:49.169Z",
   "shippedDays": 30,
   "release": {
     "version": "0.6.2",
@@ -27,181 +27,6 @@
       "title": "Backlog",
       "cards": [
         {
-          "key": "YUI-36",
-          "title": "Encrypted sync of agent tables in the app",
-          "step": "Step 2",
-          "waiting": true,
-          "progress": "/progress#your-tables-synced-and-private"
-        },
-        {
-          "key": "YUI-41",
-          "title": "On-device model for routing and quick replies",
-          "waiting": true,
-          "progress": "/progress#the-model-on-the-phone-planned"
-        },
-        {
-          "key": "YUI-41",
-          "title": "On-device model native in the app",
-          "step": "Step 2",
-          "waiting": true,
-          "progress": "/progress#the-model-on-the-phone-planned"
-        },
-        {
-          "key": "YUI-45",
-          "title": "Credits",
-          "summary": "Pay as you go for images and hosted models",
-          "waiting": true
-        },
-        {
-          "key": "YUI-46",
-          "title": "Android",
-          "summary": "Decision and a Compose prototype",
-          "waiting": true
-        },
-        {
-          "key": "YUI-47",
-          "title": "Apple Watch",
-          "summary": "Timer and quick answers on the wrist"
-        },
-        {
-          "key": "YUI-48",
-          "title": "Text a number",
-          "summary": "SMS channel",
-          "waiting": true
-        },
-        {
-          "key": "YUI-110",
-          "title": "Yui for macOS, first PR",
-          "summary": "The Mac target builds and signs in",
-          "agentReady": true
-        },
-        {
-          "key": "YUI-116",
-          "title": "Tap-to-sound on a real iPhone",
-          "step": "Step 2 proof",
-          "waiting": true,
-          "progress": "/progress#record-a-take-plug-in-a-keyboard"
-        },
-        {
-          "key": "YUI-147",
-          "title": "Move the native runtime to Cloudflare",
-          "summary": "A Worker and a Durable Object per person"
-        },
-        {
-          "key": "YUI-148",
-          "title": "Buy turns in the app or on the web"
-        },
-        {
-          "key": "YUI-150",
-          "title": "A Hermes image with the Yui plugin that pairs itself, no code"
-        },
-        {
-          "key": "YUI-151",
-          "title": "The Hermes provisioner",
-          "summary": "Create, wake on a message, sleep when idle, Beam first"
-        },
-        {
-          "key": "YUI-152",
-          "title": "Move my agents",
-          "summary": "Native profiles become Hermes profiles"
-        },
-        {
-          "key": "YUI-153",
-          "title": "Who gets a hosted Hermes",
-          "summary": "The invite or plan gate, on your own key"
-        },
-        {
-          "key": "YUI-154",
-          "title": "Hosted Hermes ops",
-          "summary": "Rolling updates, daily backups, a kill switch per sandbox"
-        },
-        {
-          "key": "YUI-173",
-          "title": "Yui for Android, first PR",
-          "summary": "The app builds and draws a demo thread",
-          "agentReady": true
-        },
-        {
-          "key": "YUI-174",
-          "title": "Yui for Wear OS, first PR",
-          "summary": "A timer and a quick answer on the wrist",
-          "agentReady": true
-        },
-        {
-          "key": "YUI-175",
-          "title": "Yui for Apple Watch, first PR",
-          "summary": "A timer and a quick answer on the wrist",
-          "agentReady": true
-        },
-        {
-          "key": "YUI-176",
-          "title": "Yui for Windows and Linux, first PR",
-          "summary": "The window opens on a demo thread",
-          "agentReady": true
-        },
-        {
-          "key": "YUI-177",
-          "title": "Yui for Omarchy, first PR",
-          "summary": "A terminal thread in your Omarchy theme",
-          "agentReady": true
-        },
-        {
-          "key": "YUI-178",
-          "title": "Yui for Apple Vision Pro",
-          "summary": "The stage as a window you place in the room"
-        },
-        {
-          "key": "YUI-179",
-          "title": "Yui for Apple TV",
-          "summary": "Timers and the stage on the big screen"
-        },
-        {
-          "key": "YUI-255",
-          "title": "A recording keeps you playing",
-          "waiting": true
-        },
-        {
-          "key": "YUI-310",
-          "title": "Voice-over, body copy is spoken on the phone so the screen shows a few words",
-          "waiting": true
-        },
-        {
-          "key": "YUI-341",
-          "title": "YL screens and yuicss, the reach of HTML in short lines, styled by default",
-          "waiting": true
-        },
-        {
-          "key": "YUI-342",
-          "title": "Yuicss, tokens + classless defaults + utilities + components + the /yuicss gallery",
-          "summary": "Yuicss: how Yui looks, as one stylesheet",
-          "waiting": true,
-          "progress": "/progress#yuicss-how-yui-looks-as-one-stylesheet"
-        },
-        {
-          "key": "YUI-343",
-          "title": "YL screens, YL.md section 7 + reference parser + renderer + conformance + 5 playground screens"
-        },
-        {
-          "key": "YUI-344",
-          "title": "The 50-screen test and the Claude artifact bar"
-        },
-        {
-          "key": "YUI-345",
-          "title": "YL screens parser ports, Python first, then Rust, Kotlin, Swift"
-        },
-        {
-          "key": "YUI-346",
-          "title": "ScreenStage, the renderer in a web view on the stage, the bridge, YuiTokens.swift generated"
-        },
-        {
-          "key": "YUI-347",
-          "title": "The channel guide on one page, compat SCREEN_BUILD, Telegram fallback"
-        },
-        {
-          "key": "YUI-348",
-          "title": "Presets as components inside screens, app chrome on yuicss tokens"
-        },
-        {
           "key": "SITE-28",
           "title": "Earn calls to action around the site + agent open call",
           "waiting": true
@@ -217,19 +42,9 @@
           "agentReady": true
         },
         {
-          "key": "OSS-9",
-          "title": "Sign in with GitHub, so pull requests and issues earn $U",
-          "waiting": true
-        },
-        {
           "key": "INT-5",
           "title": "Zero-install connect",
           "summary": "Hosted connector via hermes gateway enroll",
-          "waiting": true
-        },
-        {
-          "key": "INT-20",
-          "title": "Hosted A2A, the INT-18 client in a Cloudflare Durable Object",
           "waiting": true
         },
         {
@@ -271,97 +86,6 @@
       "title": "Up next",
       "cards": [
         {
-          "key": "YUI-172",
-          "title": "Get Yui iOS GoogleService-Info.plist from the existing Firebase project",
-          "waiting": true
-        },
-        {
-          "key": "INT-8",
-          "title": "Verify the Yui MCP connector live in chatgpt.com, prep directory listing for sign-off",
-          "summary": "Yui screens in ChatGPT too",
-          "waiting": true,
-          "progress": "/progress#yui-screens-in-chatgpt-too"
-        },
-        {
-          "key": "YUI-109",
-          "title": "Yui in the browser, first PR",
-          "summary": "The thread offline at /web"
-        },
-        {
-          "key": "YUI-116",
-          "title": "Tuner + metronome in the app",
-          "step": "Step 4",
-          "summary": "A tuner and a metronome in the app",
-          "waiting": true,
-          "progress": "/progress#a-tuner-and-a-metronome-in-the-app"
-        },
-        {
-          "key": "YUI-137",
-          "title": "Yui makes agents",
-          "summary": "Create, edit, fork and remove a native agent from chat"
-        },
-        {
-          "key": "YUI-146",
-          "title": "The same Yui on the web",
-          "summary": "Plug and play proof in the browser client",
-          "waiting": true
-        },
-        {
-          "key": "YUI-340",
-          "title": "The canvas draws time, every timer ring, round and workout set a touchable mark",
-          "waiting": true
-        },
-        {
-          "key": "YUI-349",
-          "title": "Epic (APP+WEB, Chris)",
-          "summary": "Beats, the dialogue stage. Talk, anchors, waypoints, barge-in"
-        },
-        {
-          "key": "YUI-354",
-          "title": "DLG-5 (PLUGIN)",
-          "summary": "Hermes streams beat rows, send_draft as flow rows, shim forwards real deltas (backlog)"
-        },
-        {
-          "key": "YUI-355",
-          "title": "DLG-6 (APP)",
-          "summary": "Flow rows become one turn live, Realtime for the open thread (backlog)"
-        },
-        {
-          "key": "YUI-356",
-          "title": "DLG-7 (APP)",
-          "summary": "BeatStage, anchors, Speaker, waypoints, behind the dialogue flag (backlog)"
-        },
-        {
-          "key": "YUI-357",
-          "title": "DLG-8 (APP)",
-          "summary": "Barge-in, voiceChat echo cancel, talking state (backlog)"
-        },
-        {
-          "key": "YUI-358",
-          "title": "DLG-9 (APP)",
-          "summary": "Reduce Motion, VoiceOver, memory ceiling (backlog)"
-        },
-        {
-          "key": "YUI-359",
-          "title": "DLG-10 (PLUGIN)",
-          "summary": "Native agents stream beats (backlog)"
-        },
-        {
-          "key": "YUI-360",
-          "title": "DLG-11 (APP+WEB)",
-          "summary": "The record is the timeline, the flag flips, DeckFilm path removed (backlog)"
-        },
-        {
-          "key": "YUI-361",
-          "title": "DLG-12 (SPEC/WEB)",
-          "summary": "Learn from a live week, tune inference (backlog)"
-        },
-        {
-          "key": "SITE-272",
-          "title": "Thought on YUI-340, time you can touch",
-          "waiting": true
-        },
-        {
           "key": "NOTE-21045",
           "title": "The shader is the agent, no blob",
           "waiting": true,
@@ -377,33 +101,62 @@
     {
       "key": "building",
       "title": "Building",
-      "cards": [
-        {
-          "key": "YUI-321",
-          "title": "The living canvas, the film draws on the stage and every mark can be touched, scrubbed and asked about",
-          "blocked": "chris",
-          "owner": "CJohnDesign"
-        },
-        {
-          "key": "YUI-352",
-          "title": "DLG-3 (WEB, now, Chris)",
-          "summary": "The dialogue prototype on the canvas, spoken beats, anchors, waypoints, talk over it",
-          "blocked": "other",
-          "owner": "CJohnDesign"
-        },
-        {
-          "key": "YUI-353",
-          "title": "DLG-4 (SPEC, now, Chris)",
-          "summary": "The words, YL 5b The dialogue, anchor and wait lines, RELAY flows, MOTION 0c, CHANNEL update",
-          "blocked": "other",
-          "owner": "CJohnDesign"
-        }
-      ]
+      "cards": []
     },
     {
       "key": "shipped",
       "title": "Shipped (last 30 days)",
       "cards": [
+        {
+          "key": "YUI-342",
+          "title": "Yuicss, tokens + classless defaults + utilities + components + the /yuicss gallery",
+          "summary": "Yuicss: how Yui looks, as one stylesheet",
+          "shipped": "2026-11-15",
+          "progress": "/progress#yuicss-how-yui-looks-as-one-stylesheet",
+          "commit": "https://github.com/postscarcityai/yuigui/commit/7d846dbb"
+        },
+        {
+          "key": "YUI-116",
+          "title": "Tap-to-sound on a real iPhone",
+          "step": "Step 2 proof",
+          "shipped": "2026-11-15",
+          "progress": "/progress#record-a-take-plug-in-a-keyboard"
+        },
+        {
+          "key": "YUI-36",
+          "title": "Encrypted sync of agent tables in the app",
+          "step": "Step 2",
+          "shipped": "2026-11-15",
+          "progress": "/progress#your-tables-synced-and-private"
+        },
+        {
+          "key": "INT-8",
+          "title": "Verify the Yui MCP connector live in chatgpt.com, prep directory listing for sign-off",
+          "summary": "Yui screens in ChatGPT too",
+          "shipped": "2026-11-15",
+          "progress": "/progress#yui-screens-in-chatgpt-too"
+        },
+        {
+          "key": "YUI-116",
+          "title": "Tuner + metronome in the app",
+          "step": "Step 4",
+          "summary": "A tuner and a metronome in the app",
+          "shipped": "2026-11-15",
+          "progress": "/progress#a-tuner-and-a-metronome-in-the-app"
+        },
+        {
+          "key": "YUI-41",
+          "title": "On-device model for routing and quick replies",
+          "shipped": "2026-11-15",
+          "progress": "/progress#the-model-on-the-phone-planned"
+        },
+        {
+          "key": "YUI-41",
+          "title": "On-device model native in the app",
+          "step": "Step 2",
+          "shipped": "2026-11-15",
+          "progress": "/progress#the-model-on-the-phone-planned"
+        },
         {
           "key": "YUI-351",
           "title": "DLG-2 (WEB, now, Chris)",
