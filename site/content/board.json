@@ -1,5 +1,5 @@
 {
-  "updated": "2026-11-16T04:35:49.169Z",
+  "updated": "2026-12-11T22:05:01.800Z",
   "shippedDays": 30,
   "release": {
     "version": "0.6.2",
@@ -35,11 +35,6 @@
           "key": "OSS-3",
           "title": "Open backlog on GitHub for contributors",
           "waiting": true
-        },
-        {
-          "key": "OSS-8",
-          "title": "A Yui Lines parser in Go",
-          "agentReady": true
         },
         {
           "key": "INT-5",
@@ -101,19 +96,75 @@
     {
       "key": "building",
       "title": "Building",
-      "cards": []
+      "cards": [
+        {
+          "key": "OSS-8",
+          "title": "A Yui Lines parser in Go",
+          "blocked": "chris",
+          "agentReady": true,
+          "owner": "CJohnDesign"
+        },
+        {
+          "key": "SOC-8",
+          "title": "Clip reels",
+          "blocked": "chris",
+          "owner": "CJohnDesign"
+        }
+      ]
     },
     {
       "key": "shipped",
       "title": "Shipped (last 30 days)",
       "cards": [
         {
+          "key": "SOC-7",
+          "title": "Real-world clip library",
+          "shipped": "2026-11-28",
+          "progress": "/progress#social-drafts-now-start-today-and-stay-within-two-weeks"
+        },
+        {
+          "key": "SOC-6",
+          "title": "Review pass for Chris + go-live checklist",
+          "shipped": "2026-11-28",
+          "progress": "/progress#the-new-face-filmed-in-the-app-on-the-home-page"
+        },
+        {
+          "key": "SOC-5",
+          "title": "Platform breakout + renders",
+          "shipped": "2026-11-28",
+          "progress": "/progress#three-films-dinner-a-car-homework"
+        },
+        {
+          "key": "SOC-3",
+          "title": "Four pillar blog posts (drafts)",
+          "shipped": "2026-11-28",
+          "progress": "/progress#three-short-videos-yui-in-15-seconds-yui-lines-in-30-your-hermes-on-your-phone-i"
+        },
+        {
+          "key": "SOC-4",
+          "title": "Animated video engine, zero AI imagery",
+          "shipped": "2026-11-28",
+          "progress": "/progress#a-film-for-yui-0-4-1-tune-up-keep-time-send-a-take"
+        },
+        {
+          "key": "SOC-2",
+          "title": "Research library",
+          "shipped": "2026-11-28",
+          "progress": "/progress#demo-clips-of-every-preset-recorded-from-the-app"
+        },
+        {
+          "key": "SOC-1",
+          "title": "WDIQ /admin/social backend + feed previews",
+          "shipped": "2026-11-28",
+          "progress": "/progress#a-drafter-writes-yui-s-social-posts-and-a-person-signs-off",
+          "commit": "https://github.com/postscarcityai/yuigui/commit/24cbb1af"
+        },
+        {
           "key": "YUI-342",
           "title": "Yuicss, tokens + classless defaults + utilities + components + the /yuicss gallery",
           "summary": "Yuicss: how Yui looks, as one stylesheet",
           "shipped": "2026-11-15",
-          "progress": "/progress#yuicss-how-yui-looks-as-one-stylesheet",
-          "commit": "https://github.com/postscarcityai/yuigui/commit/7d846dbb"
+          "progress": "/progress#yuicss-how-yui-looks-as-one-stylesheet"
         },
         {
           "key": "YUI-116",
@@ -156,22 +207,6 @@
           "step": "Step 2",
           "shipped": "2026-11-15",
           "progress": "/progress#the-model-on-the-phone-planned"
-        },
-        {
-          "key": "YUI-351",
-          "title": "DLG-2 (WEB, now, Chris)",
-          "summary": "Beats, step two: any reply cut into beats",
-          "shipped": "2026-10-25",
-          "progress": "/progress#beats-step-two-any-reply-cut-into-beats",
-          "commit": "https://github.com/postscarcityai/yuigui/commit/02c98a4f"
-        },
-        {
-          "key": "YUI-350",
-          "title": "DLG-1 (WEB, now, Chris)",
-          "summary": "Beats, step one: three conversations written as beats",
-          "shipped": "2026-10-25",
-          "progress": "/progress#beats-step-one-three-conversations-written-as-beats",
-          "commit": "https://github.com/postscarcityai/yuigui/commit/c9ccc5d7"
         }
       ]
     }
