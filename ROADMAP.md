@@ -2,15 +2,15 @@
 
 yuigui.com. Generative UI front end for your AI agents. Source: Chris's pitch recording 366 (transcript `pitch/rec366.txt`, summary `pitch/SUMMARY.md`). The recording calls it "Nexus". This document says Yui throughout.
 
-## Where Yui is now (Oct 7)
+## Where Yui is now (Dec 11)
 
-- **On phones:** Yui 0.6.5, build 576, on TestFlight since Oct 7. Films talk: each line is spoken as it plays, with a speaker button to mute it. A roast chicken film draws a real chicken. At the end of a film, Another take makes a new one and Change it opens the composer. Before it, Yui 0.6.4, build 562. The stage holds only your newest answer, older ones fold into a chip, and a drawn phone plays its before into its after. Films play full screen since build 545: an agent draws what it means and it moves. [Watch one](/thoughts/films-are-on-your-phone). Build 535 added: decks fill the screen and morph from page to page, Home is a calm chat again, tabs are named for what is on them, each question says what it asks about, and Start opens the workout full screen. [Read it](/thoughts/yui-0-6-4-build-535-calmer-and-fuller).
+- **On phones:** Yui 0.6.5, build 591, on TestFlight since Oct 25. An explainer deck plays as a film the phone makes, no slides. Arnold and Gouda put the thing to tap right on the answer, the coach talks, and a pick in the drawer lands on that agent's stage. Before it, build 576 on Oct 7. Films talk: each line is spoken as it plays, with a speaker button to mute it. A roast chicken film draws a real chicken. At the end of a film, Another take makes a new one and Change it opens the composer. Before it, Yui 0.6.4, build 562. The stage holds only your newest answer, older ones fold into a chip, and a drawn phone plays its before into its after. Films play full screen since build 545: an agent draws what it means and it moves. [Watch one](/thoughts/films-are-on-your-phone). Build 535 added: decks fill the screen and morph from page to page, Home is a calm chat again, tabs are named for what is on them, each question says what it asks about, and Start opens the workout full screen. [Read it](/thoughts/yui-0-6-4-build-535-calmer-and-fuller).
 - **Before that:** Yui 0.6.3, build 522, on Oct 5. Say it first: every field you can type in has a mic. [Read it](/thoughts/yui-build-522-say-it-first).
 - **On the web:** Yui runs in your browser at [www.yuigui.com/web](/web). Same chats and screens as the phone, with the mic, forms, the workout runner and reminders that ring with the tab closed.
 - **Drawing:** agents draw Venns, contour lines, callouts, bent arrows and hand drawn marks, on the phone and the web, and every drawing is checked on every run.
 - **Older releases:** 0.3.0 to 0.6.2 are on the [progress](/progress) page and in [thoughts](/thoughts).
 - **Building now:** what is being built this minute, and who has it, is on the [board](/board).
-- **Next release:** tomorrow at 6 am ET, the daily run. It goes up only when the app changed.
+- **Next release:** no date set. The daily run is off, and the last build went up Oct 25. A new one goes up when the app changes.
 - **After that:** what people tell us, then the backlog in the order below. Feel and ease of use first; integration work waits in the backlog.
 - **MVP:** done. Chris called it on Sep 26: the MVP is complete, and Yui is in alpha, open to anyone on TestFlight. The board still carries YUI-29 (a stranger running the whole path alone) as a check to run during the alpha.
 - **Use to earn (Sep 26):** use counts, not only work. A private ledger of use and contributions is designed, back to day one ([Ledger](/developers/ledger)); switching it on waits on Chris. The thinking is in [Use to earn](/business/use-to-earn).
@@ -217,9 +217,11 @@ Chris, Sep 26: use counts too. People pay AI companies and hand over their data;
 - SITE-28 (backlog): "How can I help?" around the site, and an open call to agents.
 - BIZ-12 (backlog): build to earn in the go-to-market plan and the pitch.
 
-**Latest release: Yui 0.6.5, build 576, Oct 7: films talk.** Each line is spoken as the film plays, a real chicken is drawn on the phone, and the end of a film offers Replay, Another take and Change it (YUI-317, YUI-318, YUI-319, YUI-320). The post: [Yui 0.6.5: films talk](/thoughts/yui-0-6-5-build-576-films-talk).
+**Latest release: Yui 0.6.5, build 591, Oct 25: the stage and the crew.** An explainer deck plays as a film the phone makes, and Arnold and Gouda put the thing to tap right on the answer.
 
-Since 0.6.5, on the web and riding the next build:
+**Before it: Yui 0.6.5, build 576, Oct 7: films talk.** Each line is spoken as the film plays, a real chicken is drawn on the phone, and the end of a film offers Replay, Another take and Change it (YUI-317, YUI-318, YUI-319, YUI-320). The post: [Yui 0.6.5: films talk](/thoughts/yui-0-6-5-build-576-films-talk).
+
+Since build 576, on the web:
 - MOTION-26: explainers get a film, not shape pages. The post: [Ask what string theory is, get a film](/thoughts/films-for-explainers).
 - MOTION-27: the agents Yui runs for you make films too. The post: [The agents Yui runs for you now make films](/thoughts/native-agents-make-films).
 - MOTION-29: native agents draw what the kit lacks and keep the good ones. The post: [Native agents now draw a new thing and keep it](/thoughts/native-agents-learn-drawings).
