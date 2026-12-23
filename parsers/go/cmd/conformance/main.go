@@ -1,3 +1,8 @@
+// Command conformance runs the shared YL vectors against the Go parser.
+//
+//	parsers/go/run.sh [path/to/spec/conformance]
+//
+// Exits 1 on any failure. See spec/conformance/README.md for the vector format.
 package main
 
 import (
@@ -8,14 +13,21 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+
+	yl "yuigui.com/yuilines"
 )
 
-type Operation map[string]interface{}
-
-func normalize(ops []Operation) []Operation {
-	out := make([]Operation, len(ops))
+// normalize is the ops minus `line` and an error's `message` (its wording is
+// up to each parser).
+func normalize(ops []yl.Operation) []yl.Operation {
+	out := make([]yl.Operation, len(ops))
 	for i, op := range ops {
-		out[i] = cleanOp(op)
+		out[i] = yl.Operation{}
+		for k, v := range op {
+			if k != "line" && k != "message" {
+				out[i][k] = v
+			}
+		}
 	}
 	return out
 }
@@ -26,9 +38,9 @@ func jsonEq(a, b interface{}) bool {
 	return string(aj) == string(bj)
 }
 
-func byChar(input string, known map[string]string) []Operation {
-	s := NewStreamParser(known)
-	var out []Operation
+func byChar(input string, known map[string]string) []yl.Operation {
+	s := yl.NewStreamParser(known)
+	var out []yl.Operation
 	for _, ch := range input {
 		out = append(out, s.Push(string(ch))...)
 	}
@@ -55,7 +67,7 @@ func check(v map[string]interface{}) [][2]interface{} {
 	input, _ := v["input"].(string)
 	expected, _ := v["expected"].([]interface{})
 
-	parsedOps := parse(input, known)
+	parsedOps := yl.Parse(input, known)
 	got := normalize(parsedOps)
 	if !jsonEq(got, expected) {
 		fails = append(fails, [2]interface{}{"parse", got})
@@ -67,7 +79,7 @@ func check(v map[string]interface{}) [][2]interface{} {
 	}
 
 	if chunksRaw, ok := v["chunks"].([]interface{}); ok {
-		s := NewStreamParser(known)
+		s := yl.NewStreamParser(known)
 		var emits []interface{}
 		for _, c := range chunksRaw {
 			cs, _ := c.(string)
@@ -86,7 +98,7 @@ func check(v map[string]interface{}) [][2]interface{} {
 		}
 		var staged []interface{}
 		for _, o := range parsedOps {
-			if onStage(o, style) {
+			if yl.OnStage(o, style) {
 				staged = append(staged, o["id"])
 			}
 		}
@@ -100,7 +112,7 @@ func check(v map[string]interface{}) [][2]interface{} {
 		for _, o := range parsedOps {
 			if o["op"] == "add" {
 				scr, _ := o["screen"].(string)
-				pages = append(pages, float64(pageOf(scr)))
+				pages = append(pages, float64(yl.PageOf(scr)))
 			}
 		}
 		if !jsonEq(orEmpty(pages), orEmpty(pagesWant)) {
@@ -109,7 +121,7 @@ func check(v map[string]interface{}) [][2]interface{} {
 	}
 
 	if talkWant, ok := v["talk"].([]interface{}); ok {
-		on := talking(parsedOps)
+		on := yl.Talking(parsedOps)
 		onIface := make([]interface{}, len(on))
 		for i, n := range on {
 			onIface[i] = float64(n)
@@ -119,34 +131,72 @@ func check(v map[string]interface{}) [][2]interface{} {
 		}
 	}
 
+	// `doing` and `visual` may be null in the vector, so look for the key.
+	if want, ok := v["doing"]; ok {
+		if d := yl.DoingOf(parsedOps); !jsonEq(d, want) {
+			fails = append(fails, [2]interface{}{"doing (the working row after the input)", d})
+		}
+	}
+	if want, ok := v["visual"]; ok {
+		if d := yl.VisualOf(parsedOps); !jsonEq(d, want) {
+			fails = append(fails, [2]interface{}{"visual (the stage's visual after the input)", d})
+		}
+	}
+
+	if want, ok := v["resolved"].([]interface{}); ok {
+		// Each add's props over its preset's defaults, in line order.
+		resolved := []interface{}{}
+		for _, o := range parsedOps {
+			if o["op"] == "add" {
+				preset, _ := o["preset"].(string)
+				props, _ := o["props"].(map[string]interface{})
+				resolved = append(resolved, yl.Resolve(preset, props))
+			}
+		}
+		if !jsonEq(resolved, want) {
+			fails = append(fails, [2]interface{}{"resolved (each add over its defaults)", resolved})
+		}
+	}
+
+	if route, ok := v["route"].(map[string]interface{}); ok {
+		// A flow's route (spec/FLOWS.md): uses the input's first flow.
+		fails = append(fails, checkRoute("route", yl.Resolve("flow", firstPatch(parsedOps)), route)...)
+	}
+
+	if variant, ok := v["variant"].(map[string]interface{}); ok {
+		// A flow variant (FLOWS.md, section 9): the base's graph (from its flow
+		// lines) with the input's changes applied, and the route through it.
+		baseText, _ := variant["base"].(string)
+		base := yl.Resolve("flow", firstPatch(yl.Parse(baseText, nil)))
+		changes, _ := firstPatch(parsedOps)["changes"].([]interface{})
+		g := yl.FlowVariant(base, changes)
+		if graph, ok := variant["graph"]; ok {
+			nodes, _ := g["nodes"].([]interface{})
+			edges, _ := g["edges"].([]interface{})
+			got := map[string]interface{}{"start": g["start"], "nodes": orEmpty(nodes), "edges": orEmpty(edges)}
+			if !jsonEq(got, graph) {
+				fails = append(fails, [2]interface{}{"variant (graph after the changes)", got})
+			}
+		}
+		if route, ok := variant["route"].(map[string]interface{}); ok {
+			fails = append(fails, checkRoute("variant route", g, route)...)
+		}
+	}
+
 	if menuWant, ok := v["menu"].(map[string]interface{}); ok {
-		m := menuOf(parse(input, nil))
+		m := yl.MenuOf(yl.Parse(input, nil))
 		if !jsonEq(m, menuWant) {
 			fails = append(fails, [2]interface{}{"menu (the drawer's items after the input)", m})
 		}
 	}
 
 	if rowsWant, ok := v["rows"].(map[string]interface{}); ok {
-		st := newMiniState()
-		for _, o := range parsedOps {
-			st.apply(o)
-		}
-		var rows []*stateComp
-		for _, list := range st.screens {
-			for _, c := range list {
-				if contains(ROWS, c.preset) {
-					rows = append(rows, c)
-				}
-			}
-		}
-		sort.Slice(rows, func(i, j int) bool { return rows[i].seq < rows[j].seq })
+		rows := yl.TimelineRows(parsedOps)
 		rowsOut := make([]interface{}, len(rows))
-		kinds := make([]string, len(rows))
 		for i, r := range rows {
-			rowsOut[i] = map[string]interface{}{"id": r.id, "kind": r.preset}
-			kinds[i] = r.preset
+			rowsOut[i] = map[string]interface{}{"id": r.ID, "kind": r.Kind}
 		}
-		gotRows := map[string]interface{}{"rows": rowsOut, "mark": float64(markAt(kinds))}
+		gotRows := map[string]interface{}{"rows": rowsOut, "mark": yl.MarkAt(rows)}
 		if !jsonEq(gotRows, rowsWant) {
 			fails = append(fails, [2]interface{}{"rows (timeline rows and the now marker)", gotRows})
 		}
@@ -156,13 +206,13 @@ func check(v map[string]interface{}) [][2]interface{} {
 		screen, _ := typedRaw["screen"].(string)
 		words, _ := typedRaw["words"].(string)
 		bodyWant, _ := typedRaw["body"].(string)
-		made := typedBody(screen, words)
+		made := yl.TypedBody(screen, words)
 		if made != bodyWant {
 			fails = append(fails, [2]interface{}{"typed (body for words typed on the screen)", made})
 		}
-		scr, w, ok2 := readTyped(bodyWant)
+		scr, w, ok2 := yl.ReadTyped(bodyWant)
 		var want interface{}
-		if pageOf(screen) != 1 {
+		if yl.PageOf(screen) != 1 {
 			want = map[string]interface{}{"screen": screen, "words": words}
 		}
 		var read interface{}
@@ -181,11 +231,11 @@ func check(v map[string]interface{}) [][2]interface{} {
 		section, _ := item["section"].(string)
 		id, _ := item["id"].(string)
 		rev, _ := item["rev"].(string)
-		made := attachBody(section, id, rev, words)
+		made := yl.AttachBody(section, id, rev, words)
 		if made != bodyWant {
 			fails = append(fails, [2]interface{}{"attach (body for words about an item)", made})
 		}
-		s2, id2, rev2, w2, ok2 := readAttach(bodyWant)
+		s2, id2, rev2, w2, ok2 := yl.ReadAttach(bodyWant)
 		var want interface{}
 		if made != words {
 			want = map[string]interface{}{"section": section, "id": id, "rev": rev, "words": words}
@@ -200,17 +250,17 @@ func check(v map[string]interface{}) [][2]interface{} {
 	}
 
 	if tablesRaw, ok := v["tables"].(map[string]interface{}); ok {
-		ctx := storeCtx{}
+		ctx := yl.StoreCtx{}
 		if s, ok := tablesRaw["today"].(string); ok {
-			ctx.today = s
+			ctx.Today = s
 		}
 		if s, ok := tablesRaw["now"].(string); ok {
-			ctx.now = s
+			ctx.Now = s
 		}
-		store, errs := replay(emptyStore(), parsedOps, ctx)
+		store, errs := yl.Replay(yl.EmptyStore(), parsedOps, ctx)
 		var failedLines []interface{}
 		for _, e := range errs {
-			failedLines = append(failedLines, e.line)
+			failedLines = append(failedLines, e.Line)
 		}
 		wantFailed, _ := tablesRaw["failed"].([]interface{})
 		if !jsonEq(orEmpty(failedLines), orEmpty(wantFailed)) {
@@ -220,8 +270,7 @@ func check(v map[string]interface{}) [][2]interface{} {
 		for _, o := range parsedOps {
 			if o["op"] == "add" && o["preset"] == "query" {
 				props, _ := o["props"].(map[string]interface{})
-				resolved := resolveQuery(props)
-				r := queryResult(store, resolved, ctx)
+				r := yl.Query(store, yl.Resolve("query", props), ctx)
 				if _, isErr := r["error"]; isErr {
 					r = map[string]interface{}{"error": true}
 				}
@@ -235,7 +284,7 @@ func check(v map[string]interface{}) [][2]interface{} {
 	}
 
 	if lookWant, hasLook := v["look"]; hasLook {
-		var lastTheme Operation
+		var lastTheme yl.Operation
 		for _, o := range parsedOps {
 			if o["op"] == "theme" {
 				if props, ok := o["props"].(map[string]interface{}); ok {
@@ -249,19 +298,19 @@ func check(v map[string]interface{}) [][2]interface{} {
 		var under []interface{}
 		if lastTheme != nil {
 			props, _ := lastTheme["props"].(map[string]interface{})
-			look := appLook(props)
+			look := yl.AppLook(props)
 			moved = map[string]interface{}{
-				"light": adjustedFor(look, "light"),
-				"dark":  adjustedFor(look, "dark"),
+				"light": look.AdjustedLight,
+				"dark":  look.AdjustedDark,
 			}
-			if look.name != "yui" {
+			if look.Name != "yui" {
 				for _, mp := range []struct {
 					mode string
-					pal  paletteOut
-				}{{"light", look.light}, {"dark", look.dark}} {
-					for _, c := range lookChecks(mp.pal) {
-						if !c.ok {
-							under = append(under, fmt.Sprintf("%s: %s %v", mp.mode, c.what, c.ratio))
+					pal  yl.Palette
+				}{{"light", look.Light}, {"dark", look.Dark}} {
+					for _, c := range yl.Checks(mp.pal) {
+						if !c.OK {
+							under = append(under, fmt.Sprintf("%s: %s %v", mp.mode, c.What, c.Ratio))
 						}
 					}
 				}
@@ -290,19 +339,42 @@ func check(v map[string]interface{}) [][2]interface{} {
 	return fails
 }
 
+// firstPatch is the props of the first patch op: what a flow's end gave.
+func firstPatch(ops []yl.Operation) map[string]interface{} {
+	for _, o := range ops {
+		if o["op"] == "patch" {
+			props, _ := o["props"].(map[string]interface{})
+			return props
+		}
+	}
+	return nil
+}
+
+// checkRoute tests the path the answers take through a flow, the first open
+// question, and the event at submit.
+func checkRoute(what string, g, route map[string]interface{}) (fails [][2]interface{}) {
+	answers, _ := route["answers"].(map[string]interface{})
+	path, open := yl.FlowPath(g, answers)
+	got := map[string]interface{}{"path": path, "open": nil}
+	if open != "" {
+		got["open"] = open
+	}
+	if !jsonEq(got, map[string]interface{}{"path": route["path"], "open": route["open"]}) {
+		fails = append(fails, [2]interface{}{what + " (path, open)", got})
+	}
+	flow, taken := yl.FlowEvent(g, answers)
+	event := map[string]interface{}{"flow": flow, "path": taken}
+	if !jsonEq(event, route["event"]) {
+		fails = append(fails, [2]interface{}{what + " (event)", event})
+	}
+	return fails
+}
+
 func orEmpty(v []interface{}) []interface{} {
 	if v == nil {
 		return []interface{}{}
 	}
 	return v
-}
-
-func resolveQuery(props map[string]interface{}) map[string]interface{} {
-	out := map[string]interface{}{"table": "", "as": "table", "title": "", "where": []interface{}{}, "sort": []interface{}{}}
-	for k, v := range props {
-		out[k] = v
-	}
-	return out
 }
 
 func dump(x interface{}) string {

@@ -10,5 +10,5 @@ if ! command -v go >/dev/null 2>&1; then
   echo "go not found" >&2
   exit 2
 fi
-go build -C "$here" -o "$here/conformance" . >&2 || { echo "go build failed" >&2; exit 2; }
+go build -C "$here" -o "$here/conformance" ./cmd/conformance >&2 || { echo "go build failed" >&2; exit 2; }
 exec "$here/conformance" "$vectors"

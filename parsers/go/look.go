@@ -1,15 +1,25 @@
 // Looks: the YL theme sets and the contrast guard. Port of site/lib/yl/look.mjs.
-package main
+package yuilines
 
 import (
 	"fmt"
 	"math"
-	"regexp"
 	"strconv"
 )
 
 type setRecipe struct {
 	accent, bg, radius, font, weight, motion string
+	words                                    map[string]string // motionKeys
+}
+
+// A motion look in the person's words: four keys on top of the character
+// `motion=` names.
+var motionKeyNames = []string{"pace", "ease", "enter", "pulse"}
+var motionKeys = map[string][]string{
+	"pace":  {"slow", "even", "quick"},
+	"ease":  {"float", "spring", "sharp", "heavy"},
+	"enter": {"rise", "pop", "slide", "drop", "fade"},
+	"pulse": {"soft", "beat", "tick", "still"},
 }
 
 var setsData = map[string]setRecipe{
@@ -55,7 +65,7 @@ const aaControl = 3.0
 
 type rgbColor struct{ r, g, b float64 }
 
-var rgbHexRe = regexp.MustCompile(`(?i)^#?([0-9a-f]{6})$`)
+var rgbHexRe = rx(`^#?([0-9a-fA-F]{6})$`)
 
 func parseRGB(s string) (rgbColor, bool) {
 	m := rgbHexRe.FindStringSubmatch(s)
@@ -212,22 +222,24 @@ func betterC(opts []rgbColor, bg rgbColor) rgbColor {
 	return best
 }
 
-type paletteOut struct {
-	background, surface, ink, inkSoft, outline string
-	accent, onAccent, userBubble, userInk      string
-	agentBubble, agentInk                      string
+// Palette is a look's colors in one mode, as #RRGGBB.
+type Palette struct {
+	Background, Surface, Ink, InkSoft, Outline string
+	Accent, OnAccent, UserBubble, UserInk      string
+	AgentBubble, AgentInk                      string
 }
 
-type lookResult struct {
-	name           string
-	light, dark    paletteOut
-	radius, font   string
-	weight, motion string
-	adjustedLight  []string
-	adjustedDark   []string
+// Look is a compiled look. The Adjusted lists name the colors the contrast
+// guard had to move from what was asked, per mode.
+type Look struct {
+	Name                         string
+	Light, Dark                  Palette
+	Radius, Font, Weight, Motion string
+	Pace, Ease, Enter, Pulse     string // "" when the look does not say
+	AdjustedLight, AdjustedDark  []string
 }
 
-func compileLook(r setRecipe, name string) lookResult {
+func compileLook(r setRecipe, name string) Look {
 	accent, ok := parseRGB(r.accent)
 	if !ok {
 		accent, _ = parseRGB("#FF7E8A")
@@ -241,9 +253,9 @@ func compileLook(r setRecipe, name string) lookResult {
 	if toHSL(paper).l < 0.93 {
 		paper = withL(paper, 0.93)
 	}
-	var adjustedLight, adjustedDark []string
+	adjustedLight, adjustedDark := []string{}, []string{}
 
-	palette := func(dark bool) paletteOut {
+	palette := func(dark bool) Palette {
 		var bg rgbColor
 		if dark {
 			bg = fromHSL(h, math.Min(0.32, sat), 0.13)
@@ -310,10 +322,10 @@ func compileLook(r setRecipe, name string) lookResult {
 		}
 		agentInk := readableC(ink, []rgbColor{agentBubble}, guardText)
 
-		return paletteOut{
-			background: hexOf(bg), surface: hexOf(surface), ink: hexOf(ink), inkSoft: hexOf(inkSoft), outline: hexOf(outline),
-			accent: hexOf(acc), onAccent: hexOf(onAccent), userBubble: hexOf(userBubble), userInk: hexOf(userInk),
-			agentBubble: hexOf(agentBubble), agentInk: hexOf(agentInk),
+		return Palette{
+			Background: hexOf(bg), Surface: hexOf(surface), Ink: hexOf(ink), InkSoft: hexOf(inkSoft), Outline: hexOf(outline),
+			Accent: hexOf(acc), OnAccent: hexOf(onAccent), UserBubble: hexOf(userBubble), UserInk: hexOf(userInk),
+			AgentBubble: hexOf(agentBubble), AgentInk: hexOf(agentInk),
 		}
 	}
 
@@ -324,11 +336,11 @@ func compileLook(r setRecipe, name string) lookResult {
 	if contains(radii, r.radius) || r.radius == "yui" {
 		radius = r.radius
 	}
-	font := "rounded"
+	font := "default"
 	if contains(fonts, r.font) {
 		font = r.font
 	}
-	weight := "heavy"
+	weight := "semibold"
 	if contains(weights, r.weight) {
 		weight = r.weight
 	}
@@ -337,15 +349,16 @@ func compileLook(r setRecipe, name string) lookResult {
 		motion = r.motion
 	}
 
-	return lookResult{
-		name: name, light: light, dark: dark,
-		radius: radius, font: font, weight: weight, motion: motion,
-		adjustedLight: adjustedLight, adjustedDark: adjustedDark,
+	return Look{
+		Name: name, Light: light, Dark: dark,
+		Radius: radius, Font: font, Weight: weight, Motion: motion,
+		Pace: r.words["pace"], Ease: r.words["ease"], Enter: r.words["enter"], Pulse: r.words["pulse"],
+		AdjustedLight: adjustedLight, AdjustedDark: adjustedDark,
 	}
 }
 
-// appLook computes the look a `theme app` line's props ask for.
-func appLook(props map[string]interface{}) lookResult {
+// AppLook computes the look a `theme app` line's props ask for.
+func AppLook(props map[string]interface{}) Look {
 	name, _ := props["name"].(string)
 	if name == "reset" {
 		return yuiLook()
@@ -382,6 +395,13 @@ func appLook(props map[string]interface{}) lookResult {
 	if v, ok := props["motion"].(string); ok && v != "" {
 		r.motion = v
 	}
+	// `motion=` alone starts the four keys fresh from that character.
+	r.words = map[string]string{}
+	for _, k := range motionKeyNames {
+		if v, ok := props[k].(string); ok && v != "" {
+			r.words[k] = v
+		}
+	}
 	if r.radius == "yui" && name == "" {
 		r.radius = "soft"
 	}
@@ -392,67 +412,56 @@ func appLook(props map[string]interface{}) lookResult {
 	return compileLook(r, label)
 }
 
-func yuiLook() lookResult {
-	return lookResult{
-		name: "yui",
-		light: paletteOut{
-			background: "#FFF9F0", surface: "#FFFFFF", ink: "#3A3340", inkSoft: "#6E6478", outline: "#F0E4D6",
-			accent: "#FF7E8A", onAccent: "#3A3340", userBubble: "#FFA8B0", userInk: "#3A3340",
-			agentBubble: "#FFFFFF", agentInk: "#3A3340",
+func yuiLook() Look {
+	return Look{
+		Name: "yui",
+		Light: Palette{
+			Background: "#FFF9F0", Surface: "#FFFFFF", Ink: "#3A3340", InkSoft: "#6E6478", Outline: "#F0E4D6",
+			Accent: "#FF7E8A", OnAccent: "#3A3340", UserBubble: "#FFA8B0", UserInk: "#3A3340",
+			AgentBubble: "#FFFFFF", AgentInk: "#3A3340",
 		},
-		dark: paletteOut{
-			background: "#231D33", surface: "#2F2842", ink: "#F6EEF7", inkSoft: "#A99FB8", outline: "#3D3452",
-			accent: "#FF7E8A", onAccent: "#2A2238", userBubble: "#F28D97", userInk: "#2A2238",
-			agentBubble: "#352D4A", agentInk: "#F6EEF7",
+		Dark: Palette{
+			Background: "#231D33", Surface: "#2F2842", Ink: "#F6EEF7", InkSoft: "#A99FB8", Outline: "#3D3452",
+			Accent: "#FF7E8A", OnAccent: "#2A2238", UserBubble: "#F28D97", UserInk: "#2A2238",
+			AgentBubble: "#352D4A", AgentInk: "#F6EEF7",
 		},
-		radius: "yui", font: "rounded", weight: "heavy", motion: "bouncy",
+		Radius: "yui", Font: "default", Weight: "semibold", Motion: "bouncy",
+		AdjustedLight: []string{}, AdjustedDark: []string{},
 	}
 }
 
-type contrastCheck struct {
-	what  string
-	ratio float64
-	min   float64
-	ok    bool
+// ContrastCheck is one pair of colors that must pass WCAG AA.
+type ContrastCheck struct {
+	What       string
+	Ratio, Min float64
+	OK         bool
 }
 
-func lookChecks(p paletteOut) []contrastCheck {
+// Checks tests every text, button and bubble pair of a palette.
+func Checks(p Palette) []ContrastCheck {
 	hx := func(s string) rgbColor { c, _ := parseRGB(s); return c }
 	pairs := []struct {
 		what   string
 		fg, bg string
 		min    float64
 	}{
-		{"ink on background", p.ink, p.background, aaText},
-		{"ink on surface", p.ink, p.surface, aaText},
-		{"soft ink on background", p.inkSoft, p.background, aaText},
-		{"accent on background", p.accent, p.background, aaControl},
-		{"text on accent", p.onAccent, p.accent, aaText},
-		{"your bubble", p.userInk, p.userBubble, aaText},
-		{"agent bubble", p.agentInk, p.agentBubble, aaText},
+		{"ink on background", p.Ink, p.Background, aaText},
+		{"ink on surface", p.Ink, p.Surface, aaText},
+		{"soft ink on background", p.InkSoft, p.Background, aaText},
+		{"accent on background", p.Accent, p.Background, aaControl},
+		{"text on accent", p.OnAccent, p.Accent, aaText},
+		{"your bubble", p.UserInk, p.UserBubble, aaText},
+		{"agent bubble", p.AgentInk, p.AgentBubble, aaText},
 	}
-	out := make([]contrastCheck, len(pairs))
+	out := make([]ContrastCheck, len(pairs))
 	for i, pr := range pairs {
 		ratio := contrastC(hx(pr.fg), hx(pr.bg))
-		out[i] = contrastCheck{
-			what:  pr.what,
-			ratio: math.Round(ratio*10) / 10,
-			min:   pr.min,
-			ok:    ratio >= pr.min,
+		out[i] = ContrastCheck{
+			What:  pr.what,
+			Ratio: math.Round(ratio*10) / 10,
+			Min:   pr.min,
+			OK:    ratio >= pr.min,
 		}
 	}
 	return out
-}
-
-func adjustedFor(l lookResult, mode string) []string {
-	if mode == "dark" {
-		if l.adjustedDark == nil {
-			return []string{}
-		}
-		return l.adjustedDark
-	}
-	if l.adjustedLight == nil {
-		return []string{}
-	}
-	return l.adjustedLight
 }

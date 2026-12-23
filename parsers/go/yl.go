@@ -1,13 +1,13 @@
-// Yui Lines (YL) v0 parser. Spec: spec/YL.md
+// Package yuilines reads Yui Lines (YL) v0. Spec: spec/YL.md
 // Port of site/lib/yl/yl.mjs. Pure, dependency free.
-package main
+package yuilines
 
 import (
-	"encoding/json"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 var PRESETS = []string{
@@ -19,34 +19,46 @@ var PRESETS = []string{
 	"timeline", "done", "now", "next",
 	"sketch", "row", "after",
 	"shapes", "shape",
+	"diagram", "mock", "part", "motion",
+	"map", "area", "pin", "route",
 	"game", "flow",
 	"query",
+	"loop", "drums", "keys", "chords", "tuner", "metronome",
 }
 
 var GROUPS = map[string][]string{
-	"deck":     {"page", "ask", "choose", "pick", "sketch"},
-	"plan":     {"page", "ask", "choose", "pick", "slide", "form", "mic", "camera", "sketch"},
+	"deck":     {"page", "ask", "choose", "pick", "sketch", "shapes", "diagram", "mock", "map", "math", "chart", "stat", "calc"},
+	"plan":     {"page", "ask", "choose", "pick", "slide", "form", "mic", "camera", "sketch", "shapes", "diagram", "mock", "map"},
 	"narrate":  {"page", "compare", "image", "video", "card", "stat", "chart", "math", "storyboard", "gallery", "deck"},
 	"timeline": {"done", "now", "next"},
 	"sketch":   {"row", "after"},
 	"shapes":   {"shape"},
+	"mock":     {"part"},
+	"map":      {"area", "pin", "route"},
 }
 
 var ROWS = []string{"done", "now", "next"}
 
-func markAt(rows []string) int {
+// MarkAt is where a timeline's now marker sits: before the first row that is
+// not done, or after the last row when all are done.
+func MarkAt(rows []TimelineRow) int {
 	for i, r := range rows {
-		if r != "done" {
+		if r.Kind != "done" {
 			return i
 		}
 	}
 	return len(rows)
 }
 
-var identPattern = regexp.MustCompile(`^[a-zA-Z_][\w-]*$`)
-var numPattern = regexp.MustCompile(`^-?\d+(\.\d+)?$`)
+var identPattern = rx(`^[a-zA-Z_][\w-]*$`)
+var numPattern = rx(`^-?\d+(\.\d+)?$`)
 
 // ---------- tokenizer ----------
+
+// Operation is one parsed line: the same keys as the JavaScript parser's ops.
+type Operation map[string]interface{}
+
+var itoa = strconv.Itoa
 
 type Token struct {
 	Raw     string
@@ -57,10 +69,6 @@ type Token struct {
 	Key     string
 	Value   interface{} // string, or []string when it has "|"
 	VQuoted []bool
-}
-
-func isSpace(r rune) bool {
-	return r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\v' || r == '\f'
 }
 
 func tokenize(line string) []Token {
@@ -84,6 +92,7 @@ func tokenize(line string) []Token {
 		segQ := []bool{false}
 		anyQuote := false
 		wholeQuoted := rs[i] == '"'
+		eqAt := -1 // index into segs[0] where "=" appeared, outside quotes
 		for i < n && !isSpace(rs[i]) {
 			c := rs[i]
 			if c == '"' {
@@ -112,13 +121,13 @@ func tokenize(line string) []Token {
 				i++
 				continue
 			}
-			if c == '=' && !anyQuote && len(segs) == 1 && identPattern.MatchString(segs[0]) {
-				// mark eq below via separate loop; handled after building raw
+			if c == '=' && eqAt < 0 && !anyQuote && len(segs) == 1 && identPattern.MatchString(segs[0]) {
+				eqAt = len(segs[0])
 			}
 			segs[len(segs)-1] += string(c)
 			i++
 		}
-		raw := string(rs[start:i])
+		raw := string(rs[start:min(i, n)]) // i is past the end after an unclosed quote
 		text := strings.Join(segs, "|")
 		t := Token{
 			Raw:    raw,
@@ -128,36 +137,20 @@ func tokenize(line string) []Token {
 		if len(segs) > 1 {
 			t.Parts = segs
 		}
-		// Detect key=value: "=" outside quotes, in the first segment, where the
-		// part before "=" is an identifier. Re-scan seg[0] for the first bare '='.
-		if !anyQuote || true {
-			eqAt := findBareEquals(segs[0])
-			if eqAt >= 0 && identPattern.MatchString(segs[0][:eqAt]) {
-				t.HasKey = true
-				t.Key = segs[0][:eqAt]
-				first := segs[0][eqAt+1:]
-				if len(segs) > 1 {
-					vparts := append([]string{first}, segs[1:]...)
-					t.Value = vparts
-				} else {
-					t.Value = first
-				}
-				t.VQuoted = segQ
-				t.Parts = nil
+		if eqAt >= 0 {
+			t.HasKey = true
+			t.Key = segs[0][:eqAt]
+			first := segs[0][eqAt+1:]
+			t.Value = first
+			if len(segs) > 1 {
+				t.Value = append([]string{first}, segs[1:]...)
 			}
+			t.VQuoted = segQ
+			t.Parts = nil
 		}
 		tokens = append(tokens, t)
 	}
 	return tokens
-}
-
-// findBareEquals finds the index of the first "=" in s. Since quoted content
-// never contains a literal "=" split marker in our segment model (quotes are
-// consumed whole into the segment text), any "=" in seg[0] before any "|" is
-// a candidate; JS only takes the first "=" reached with no quote seen yet in
-// that segment, and only when the whole prefix is an identifier.
-func findBareEquals(s string) int {
-	return strings.IndexByte(s, '=')
 }
 
 // ---------- value helpers ----------
@@ -176,7 +169,7 @@ func coerce(v string) interface{} {
 	return v
 }
 
-var secondsRe = regexp.MustCompile(`^(\d+)(?::(\d{1,2}))?(\.\d+)?([smh]?)$`)
+var secondsRe = rx(`^(\d+)(?::(\d{1,2}))?(\.\d+)?([smh]?)$`)
 
 func seconds(s string) (float64, bool) {
 	m := secondsRe.FindStringSubmatch(s)
@@ -202,13 +195,16 @@ func seconds(s string) (float64, bool) {
 // TEXT_KEYS: values never typed.
 var textKeys = map[string]bool{"answer": true}
 
-var flagRe = regexp.MustCompile(`^\+[a-zA-Z][\w-]*$`)
+var flagRe = rx(`^\+[a-zA-Z][\w-]*$`)
 
 func split(tokens []Token) (map[string]interface{}, map[string]bool, []Token) {
 	kv := map[string]interface{}{}
 	flags := map[string]bool{}
 	var pos []Token
 	for _, t := range tokens {
+		if t.Key == "__proto__" {
+			continue // JavaScript never makes this a prop
+		}
 		if t.HasKey {
 			if textKeys[t.Key] {
 				if arr, ok := t.Value.([]string); ok {
@@ -259,7 +255,7 @@ func joinText(toks []Token) string {
 	return strings.Join(parts, " ")
 }
 
-var urlRe = regexp.MustCompile(`^(https?://|/|data:)`)
+var urlRe = rx(`^(https?://|/|data:)`)
 
 func isURL(s string) bool { return urlRe.MatchString(s) }
 
@@ -331,7 +327,7 @@ func clean(o map[string]interface{}) map[string]interface{} {
 
 // ---------- presets ----------
 
-var timespecRe = regexp.MustCompile(`^(\d+(?::\d{1,2})?(?:\.\d+)?[smh]?)(?:/(\d+(?::\d{1,2})?(?:\.\d+)?[smh]?))?(?:x(\d+))?$`)
+var timespecRe = rx(`^(\d+(?::\d{1,2})?(?:\.\d+)?[smh]?)(?:/(\d+(?::\d{1,2})?(?:\.\d+)?[smh]?))?(?:x(\d+))?$`)
 
 func pTimer(pos []Token) map[string]interface{} {
 	o := map[string]interface{}{}
@@ -398,13 +394,12 @@ func pAsk(pos []Token) map[string]interface{} {
 	return o
 }
 
-var rangeRe = regexp.MustCompile(`^(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)$`)
+var rangeRe = rx(`^(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)$`)
 
 func pSlide(pos []Token) map[string]interface{} {
 	o := map[string]interface{}{}
 	var label []Token
 	haveMin := false
-	haveLo := false
 	for _, t := range pos {
 		if !haveMin && !t.Quoted {
 			if m := rangeRe.FindStringSubmatch(t.Text); m != nil {
@@ -416,10 +411,9 @@ func pSlide(pos []Token) map[string]interface{} {
 				continue
 			}
 		}
-		if !haveLo && t.Parts != nil && len(t.Parts) == 2 {
+		if len(t.Parts) == 2 && !truthy(o["lo"]) {
 			o["lo"] = t.Parts[0]
 			o["hi"] = t.Parts[1]
-			haveLo = true
 			continue
 		}
 		label = append(label, t)
@@ -430,64 +424,51 @@ func pSlide(pos []Token) map[string]interface{} {
 	return o
 }
 
-var fieldRe = regexp.MustCompile(`^(?:"((?:[^"\\]|\\.)*)"|([a-zA-Z_][\w-]*))(?::(.+?))?(!)?$`)
-var escRe = regexp.MustCompile(`\\(.)`)
+var fieldRe = rx(`^(?:"((?:[^"\\]|\\.)*)"|([a-zA-Z_][\w-]*))(?::(.+?))?(!)?$`)
+var escRe = rx(`\\(.)`)
 
-func slugify(s string) string {
-	s = strings.ToLower(s)
-	re := regexp.MustCompile(`[^a-z0-9]+`)
-	s = re.ReplaceAllString(s, "_")
-	return strings.Trim(s, "_")
+var slugRe = rx(`[^a-z0-9]+`)
+
+func slug(s, dash string) string {
+	return strings.Trim(slugRe.ReplaceAllString(strings.ToLower(s), dash), dash)
 }
 
 func field(t Token) map[string]interface{} {
-	if t.Quoted {
+	if t.Quoted { // a quoted token alone is the form title
 		return nil
 	}
 	m := fieldRe.FindStringSubmatch(t.Raw)
 	if m == nil {
 		return nil
 	}
-	var label string
-	hasLabel := m[1] != ""
-	if hasLabel {
-		label = escRe.ReplaceAllString(m[1], "$1")
-	} else if strings.HasPrefix(t.Raw, `""`) {
-		hasLabel = true
-		label = ""
-	}
-	key := m[2]
-	if key == "" && hasLabel {
-		key = slugify(label)
-	}
-	typ := m[3]
-	if typ == "" && hasLabel && m[4] == "" && !strings.Contains(t.Raw, ":") {
+	quoted, hasLabel := group(fieldRe, t.Raw, 1)
+	label := escRe.ReplaceAllString(quoted, "$1")
+	key, typ := m[2], m[3]
+	if typ == "" && hasLabel {
 		return nil // "Title" without a type
 	}
+	if key == "" {
+		key = slug(label, "_")
+	}
 	f := map[string]interface{}{"key": key}
-	if hasLabel {
+	if label != "" {
 		f["label"] = label
 	}
 	if typ != "" {
 		if r := rangeRe.FindStringSubmatch(typ); r != nil {
-			f["type"] = "range"
-			minv, _ := strconv.ParseFloat(r[1], 64)
-			maxv, _ := strconv.ParseFloat(r[2], 64)
-			f["min"] = minv
-			f["max"] = maxv
+			f["type"], f["min"], f["max"] = "range", parseNum(r[1]), parseNum(r[2])
 		} else if strings.Contains(typ, "|") {
 			f["type"] = "choice"
-			parts := strings.Split(typ, "|")
-			opts := make([]interface{}, len(parts))
-			for i, p := range parts {
-				opts[i] = strings.Trim(p, `"`)
+			var opts []interface{}
+			for _, o := range strings.Split(typ, "|") {
+				opts = append(opts, strings.TrimSuffix(strings.TrimPrefix(o, `"`), `"`))
 			}
 			f["options"] = opts
 		} else {
 			f["type"] = typ
 		}
 	}
-	if m[4] == "!" {
+	if m[4] != "" {
 		f["required"] = true
 	}
 	return f
@@ -636,15 +617,6 @@ func pSay(pos []Token) map[string]interface{} {
 var chartTypes = []string{"line", "bar", "area", "scatter", "pie", "donut"}
 var queryViews = []string{"table", "list", "chart", "stat", "send"}
 
-func contains(arr []string, s string) bool {
-	for _, v := range arr {
-		if v == s {
-			return true
-		}
-	}
-	return false
-}
-
 func bareToken(t *Token) bool {
 	return t != nil && !t.Quoted && t.Parts == nil
 }
@@ -740,7 +712,7 @@ func pChart(pos []Token) map[string]interface{} {
 	return o
 }
 
-var qtyRe = regexp.MustCompile(`^([$€£¥])?(-?\d+(?:\.\d+)?(?:[eE]-?\d+)?)\s*([^\d\s.,+\-|=][^\s]*)?$`)
+var qtyRe = rx(`^([$€£¥])?(-?\d+(?:\.\d+)?(?:[eE]-?\d+)?)\s*([^\d\s.,+\-|=][^\s]*)?$`)
 
 type qtyResult struct {
 	value float64
@@ -839,7 +811,7 @@ func pPage(pos []Token) map[string]interface{} {
 	return o
 }
 
-var httpsRe = regexp.MustCompile(`^https://`)
+var httpsRe = rx(`^https://`)
 
 func pDone(pos []Token) map[string]interface{} {
 	o := map[string]interface{}{}
@@ -873,16 +845,88 @@ func pAfter(pos []Token) map[string]interface{} {
 	return map[string]interface{}{}
 }
 
-var gameWordRe = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]*$`)
+var gameWordRe = rx(`^[a-zA-Z][a-zA-Z0-9_-]*$`)
 
-func pShape(pos []Token) map[string]interface{} {
+// firstWord reads presets whose first bare word that passes `re` is one prop
+// and whose other text is another: shape, part, game, pin.
+func firstWord(pos []Token, re *regexp.Regexp, wordKey, textKey string) map[string]interface{} {
 	o := map[string]interface{}{}
 	var text []Token
-	kindSet := false
 	for _, t := range pos {
-		if !kindSet && t.Parts == nil && !t.Quoted && gameWordRe.MatchString(t.Text) {
-			o["kind"] = t.Text
-			kindSet = true
+		if o[wordKey] == nil && t.Parts == nil && !t.Quoted && re.MatchString(t.Text) {
+			o[wordKey] = t.Text
+		} else {
+			text = append(text, t)
+		}
+	}
+	if len(text) > 0 {
+		o[textKey] = joinText(text)
+	}
+	return o
+}
+
+func pShape(pos []Token) map[string]interface{} { return firstWord(pos, gameWordRe, "kind", "label") }
+func pPart(pos []Token) map[string]interface{}  { return firstWord(pos, gameWordRe, "kind", "text") }
+func pGame(pos []Token) map[string]interface{}  { return firstWord(pos, gameWordRe, "kind", "title") }
+func pPin(pos []Token) map[string]interface{}   { return firstWord(pos, latLonRe, "at", "label") }
+
+// A country code (ISO 3166 alpha-2 or alpha-3) and a lat,lon place.
+var isoRe = rx(`^[A-Z]{2,3}$`)
+var latLonRe = rx(`^-?\d+(\.\d+)?,-?\d+(\.\d+)?$`)
+
+func every(parts []string, re *regexp.Regexp) bool {
+	for _, p := range parts {
+		if !re.MatchString(p) {
+			return false
+		}
+	}
+	return len(parts) > 0
+}
+
+func anyList(parts []string) []interface{} {
+	out := make([]interface{}, len(parts))
+	for i, p := range parts {
+		out[i] = p
+	}
+	return out
+}
+
+// area [label...] [CN|MN|RU] [pts=lat,lon|...]: bare two or three capital
+// letters, or options that all are, are country codes; options that are all
+// lat,lon points are a drawn outline. The rest is the label.
+func pArea(pos []Token) map[string]interface{} {
+	o := map[string]interface{}{}
+	var codes []interface{}
+	var text []Token
+	for _, t := range pos {
+		switch {
+		case !t.Quoted && t.Parts == nil && isoRe.MatchString(t.Text):
+			codes = append(codes, t.Text)
+		case !t.Quoted && every(t.Parts, isoRe):
+			codes = append(codes, anyList(t.Parts)...)
+		case o["pts"] == nil && !t.Quoted && every(t.Parts, latLonRe):
+			o["pts"] = anyList(t.Parts)
+		default:
+			text = append(text, t)
+		}
+	}
+	if len(codes) > 0 {
+		o["codes"] = codes
+	}
+	if len(text) > 0 {
+		o["label"] = joinText(text)
+	}
+	return o
+}
+
+// route [label...] [a|b|c]: the first options are its stops, each a lat,lon
+// or a pin's id.
+func pRoute(pos []Token) map[string]interface{} {
+	o := map[string]interface{}{}
+	var text []Token
+	for _, t := range pos {
+		if o["pts"] == nil && t.Parts != nil {
+			o["pts"] = anyList(t.Parts)
 		} else {
 			text = append(text, t)
 		}
@@ -893,20 +937,62 @@ func pShape(pos []Token) map[string]interface{} {
 	return o
 }
 
-func pGame(pos []Token) map[string]interface{} {
-	o := map[string]interface{}{}
-	var text []Token
-	kindSet := false
-	for _, t := range pos {
-		if !kindSet && t.Parts == nil && !t.Quoted && gameWordRe.MatchString(t.Text) {
-			o["kind"] = t.Text
-			kindSet = true
-		} else {
+// Music (spec/MUSIC.md). Each takes its special positionals wherever they
+// sit; the rest of the positional text is the title.
+type musicSpec struct {
+	prop string
+	re   *regexp.Regexp
+}
+
+var bpmSpec = musicSpec{"bpm", rx(`^(\d+(?:\.\d+)?)(?:[bB][pP][mM])?$`)}
+var gridSpec = musicSpec{"grid", rx(`^[1-4][xX][1-4]$`)}
+var keySpec = musicSpec{"key", rx(`^[A-G][#b]?m?$`)}
+var scaleSpec = musicSpec{"scale", rx(`^(major|minor|pentatonic|blues|dorian|mixolydian|chromatic)$`)}
+var progSpec = musicSpec{"prog", rx(`^[b#]?[ivIV]+[a-z0-9+]*(?:-[b#]?[ivIV]+[a-z0-9+]*)+$`)}
+var instrumentSpec = musicSpec{"instrument", rx(`^(guitar|ukulele|bass|chromatic)$`)}
+
+// The first bare token that passes a still-empty prop's test fills it.
+func music(specs ...musicSpec) func([]Token) map[string]interface{} {
+	return func(pos []Token) map[string]interface{} {
+		o := map[string]interface{}{}
+		var text []Token
+	next:
+		for _, t := range pos {
+			if !t.Quoted && t.Parts == nil {
+				for _, s := range specs {
+					if m := s.re.FindStringSubmatch(t.Text); m != nil && o[s.prop] == nil {
+						if s.prop == "bpm" {
+							o["bpm"] = parseNum(m[1])
+						} else {
+							o[s.prop] = t.Text
+						}
+						continue next
+					}
+				}
+			}
 			text = append(text, t)
 		}
+		if len(text) > 0 {
+			o["title"] = joinText(text)
+		}
+		return o
 	}
-	if len(text) > 0 {
-		o["title"] = joinText(text)
+}
+
+// chords [KEY] [I-V-vi-IV | C|G|Am|F] [title...]
+func pChords(pos []Token) map[string]interface{} {
+	var chords []interface{}
+	var rest []Token
+	for _, t := range pos {
+		if t.Parts != nil && chords == nil {
+			chords = anyList(t.Parts)
+		} else {
+			rest = append(rest, t)
+		}
+	}
+	o := music(keySpec, progSpec)(rest)
+	if chords != nil {
+		o["chords"] = chords
 	}
 	return o
 }
@@ -953,7 +1039,7 @@ func presetArgFn(preset string) func([]Token) map[string]interface{} {
 		return pStat
 	case "step":
 		return pStep
-	case "calc", "deck", "plan", "flow", "narrate", "timeline", "shapes":
+	case "calc", "deck", "plan", "flow", "narrate", "timeline", "shapes", "diagram", "motion", "mock", "map":
 		return pCalc
 	case "page":
 		return pPage
@@ -969,6 +1055,24 @@ func presetArgFn(preset string) func([]Token) map[string]interface{} {
 		return pShape
 	case "game":
 		return pGame
+	case "part":
+		return pPart
+	case "area":
+		return pArea
+	case "pin":
+		return pPin
+	case "route":
+		return pRoute
+	case "loop", "metronome":
+		return music(bpmSpec)
+	case "drums":
+		return music(gridSpec)
+	case "keys":
+		return music(keySpec, scaleSpec)
+	case "chords":
+		return pChords
+	case "tuner":
+		return music(instrumentSpec)
 	}
 	return nil
 }
@@ -987,6 +1091,13 @@ var listProps = map[string][]string{
 	"pick":       {"answer"},
 	"game":       {"items"},
 	"shape":      {"pts"},
+	"part":       {"items"},
+	"area":       {"codes", "pts"},
+	"route":      {"pts"},
+	"loop":       {"rows", "p"},
+	"drums":      {"pads"},
+	"chords":     {"chords"},
+	"tuner":      {"strings"},
 }
 
 func asList(v interface{}) []interface{} {
@@ -1019,24 +1130,7 @@ func asList(v interface{}) []interface{} {
 	}
 }
 
-func toStr(v interface{}) string {
-	switch x := v.(type) {
-	case string:
-		return x
-	case bool:
-		if x {
-			return "true"
-		}
-		return "false"
-	case float64:
-		return strconv.FormatFloat(x, 'g', -1, 64)
-	default:
-		b, _ := json.Marshal(v)
-		return string(b)
-	}
-}
-
-var pmRe = regexp.MustCompile(`^(-?\d+(?:\.\d+)?)(?:±|\+-)(\d+(?:\.\d+)?)$`)
+var pmRe = rx(`^(-?\d+(?:\.\d+)?)(?:±|\+-)(\d+(?:\.\d+)?)$`)
 
 func chartSeries(o map[string]interface{}) {
 	if x, ok := o["x"]; ok {
@@ -1044,7 +1138,7 @@ func chartSeries(o map[string]interface{}) {
 			o["x"] = []interface{}{x}
 		}
 	}
-	yRe := regexp.MustCompile(`^(y|err)(\d*)$`)
+	yRe := rx(`^(y|err)(\d*)$`)
 	keys := make([]string, 0, len(o))
 	for k := range o {
 		keys = append(keys, k)
@@ -1112,7 +1206,7 @@ func boxes(v interface{}) []interface{} {
 		ok := true
 		nums := make([]interface{}, 4)
 		for i, p := range parts {
-			p = strings.TrimSpace(p)
+			p = trim(p)
 			if !numPattern.MatchString(p) {
 				ok = false
 				break
@@ -1150,7 +1244,7 @@ func cellList(v interface{}) []interface{} {
 }
 
 var calcPropsSet = map[string]bool{"title": true, "f": true, "plot": true, "unit": true, "digits": true}
-var varRangeRe = regexp.MustCompile(`^(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)(?:@(-?\d+(?:\.\d+)?))?\s*([^\d\s][^\s]*)?$`)
+var varRangeRe = rx(`^(-?\d+(?:\.\d+)?)-(-?\d+(?:\.\d+)?)(?:@(-?\d+(?:\.\d+)?))?\s*([^\d\s][^\s]*)?$`)
 
 func calcVar(v interface{}) map[string]interface{} {
 	if f, ok := v.(float64); ok {
@@ -1160,7 +1254,7 @@ func calcVar(v interface{}) map[string]interface{} {
 	if !ok {
 		return nil
 	}
-	s = strings.TrimSpace(s)
+	s = trim(s)
 	if r := varRangeRe.FindStringSubmatch(s); r != nil {
 		minv, _ := strconv.ParseFloat(r[1], 64)
 		maxv, _ := strconv.ParseFloat(r[2], 64)
@@ -1204,6 +1298,18 @@ func normalizeOp(preset string, o map[string]interface{}) map[string]interface{}
 			}
 		}
 	}
+	if v, ok := o["prog"]; ok && preset == "chords" && v != true {
+		// prog=I-V-vi-IV and prog=I|V|vi|IV are the same list.
+		var prog []interface{}
+		for _, c := range asList(v) {
+			for _, part := range strings.Split(c.(string), "-") {
+				if part != "" {
+					prog = append(prog, part)
+				}
+			}
+		}
+		o["prog"] = prog
+	}
 	if preset == "chart" {
 		chartSeries(o)
 	}
@@ -1238,11 +1344,13 @@ func normalizeOp(preset string, o map[string]interface{}) map[string]interface{}
 
 // ---------- math/step raw args ----------
 
-var mathPropRe = regexp.MustCompile(`^(caption|size)=("(?:[^"\\]|\\.)*"|\S*)(?:\s+|$)`)
+var mathPropRe = rx(`^(caption|size)=("(?:[^"\\]|\\.)*"|\S*)(?:\s+|$)`)
+
+var oneQuoteRe = rx(`^"[^"]*"$`)
 
 func mathArgs(rest string) map[string]interface{} {
 	o := map[string]interface{}{}
-	r := strings.TrimSpace(rest)
+	r := trim(rest)
 	for {
 		m := mathPropRe.FindStringSubmatch(r)
 		if m == nil {
@@ -1250,13 +1358,15 @@ func mathArgs(rest string) map[string]interface{} {
 		}
 		val := m[2]
 		if strings.HasPrefix(val, `"`) {
-			val = escRe.ReplaceAllString(strings.Trim(val, `"`), "$1")
+			// The quotes, or whatever ends a string that never closed.
+			_, size := utf8.DecodeLastRuneInString(val)
+			val = escRe.ReplaceAllString(val[1:max(1, len(val)-size)], "$1")
 		}
 		o[m[1]] = val
 		r = r[len(m[0]):]
 	}
-	r = strings.TrimSpace(r)
-	if len(r) >= 2 && strings.HasPrefix(r, `"`) && strings.HasSuffix(r, `"`) {
+	r = trim(r)
+	if oneQuoteRe.MatchString(r) {
 		r = r[1 : len(r)-1]
 	}
 	if r != "" {
@@ -1265,17 +1375,17 @@ func mathArgs(rest string) map[string]interface{} {
 	return o
 }
 
-var dollarRe = regexp.MustCompile(`(^|\s)\$(\s|$)`)
+var dollarRe = rx(`(^|\s)\$(\s|$)`)
 
-func stepArgs(p *Parser, rest string) map[string]interface{} {
+func stepArgs(rest string) map[string]interface{} {
 	loc := dollarRe.FindStringIndex(rest)
 	head := rest
 	if loc != nil {
 		head = rest[:loc[0]]
 	}
-	o := p.parseArgs("step", tokenize(head))
+	o := parseArgs("step", tokenize(head))
 	if loc != nil {
-		tex := strings.TrimSpace(rest[loc[1]:])
+		tex := trim(rest[loc[1]:])
 		if tex != "" {
 			o["tex"] = tex
 		}
@@ -1293,13 +1403,22 @@ type groupEntry struct {
 	screen string
 }
 
+// Parser is stateful: it remembers the focused screen and which preset each id
+// belongs to, so "~hiit rounds=10" knows to read its args as a timer.
 type Parser struct {
 	screen string
 	ids    map[string]string
 	auto   int
 	open   []groupEntry
+	// Blocks whose lines are not YL, while one is open (diagram.go).
+	flowHead *flowHead
+	flow     *flowState
+	diagram  *diagramState
+	motion   *motionState
 }
 
+// NewParser starts a parser. `known` is the ids that last from earlier replies
+// (spec section 5, Ids that last), id -> preset; nil means none.
 func NewParser(known map[string]string) *Parser {
 	ids := map[string]string{}
 	for k, v := range known {
@@ -1308,7 +1427,7 @@ func NewParser(known map[string]string) *Parser {
 	return &Parser{screen: "1", ids: ids}
 }
 
-func (p *Parser) parseArgs(preset string, tokens []Token) map[string]interface{} {
+func parseArgs(preset string, tokens []Token) map[string]interface{} {
 	kv, flags, pos := split(tokens)
 	var base map[string]interface{}
 	if fn := presetArgFn(preset); fn != nil {
@@ -1329,11 +1448,11 @@ func (p *Parser) parseArgs(preset string, tokens []Token) map[string]interface{}
 	return clean(normalizeOp(preset, merged))
 }
 
-func (p *Parser) rawArgs(preset, rest string) map[string]interface{} {
+func rawArgs(preset, rest string) map[string]interface{} {
 	if preset == "math" {
 		return mathArgs(rest)
 	}
-	return stepArgs(p, rest)
+	return stepArgs(rest)
 }
 
 // group(): bookkeeping for one parsed op.
@@ -1342,7 +1461,7 @@ func (p *Parser) group(op Operation) Operation {
 		return op
 	}
 	opv, _ := op["op"].(string)
-	if opv == "error" || opv == "theme" || opv == "menu" || opv == "table" || opv == "put" {
+	if opv == "error" || opv == "theme" || opv == "menu" || opv == "table" || opv == "put" || opv == "doing" || opv == "visual" {
 		return op
 	}
 	if opv == "close" {
@@ -1390,19 +1509,85 @@ func (p *Parser) group(op Operation) Operation {
 	return out
 }
 
-func (p *Parser) line(src string) Operation {
-	return p.group(p.parseLine(src))
+// Line reads one line. nil when it gives no op (a comment, or a line inside a
+// flow, diagram or motion that is still open).
+func (p *Parser) Line(src string) Operation {
+	if p.motion != nil {
+		if op, mine := p.motionLine(src); mine {
+			return op
+		}
+	}
+	if p.flow != nil {
+		return p.flowLine(src)
+	}
+	if p.diagram != nil {
+		if op, mine := p.diagramLine(src); mine {
+			return op
+		}
+	}
+	if h := p.flowHead; h != nil {
+		// The line after a flow head decides: a Mermaid header starts the
+		// chart (inline flow), anything else leaves it a saved flow by name.
+		t := trim(src)
+		if t == "" || blankOrCommentRe.MatchString(t) {
+			return nil
+		}
+		// Mermaid comments may come before the header.
+		if strings.HasPrefix(t, "%%") {
+			h.pre = append(h.pre, strings.TrimSuffix(src, "\r"))
+			return nil
+		}
+		p.flowHead = nil
+		if flowHeaderRe.MatchString(t) {
+			p.flow = newFlow(h, strings.TrimSuffix(src, "\r"))
+			return nil
+		}
+	}
+	op := p.group(p.parseLine(src))
+	if op["op"] != "add" {
+		return op
+	}
+	id, _ := op["id"].(string)
+	screen, _ := op["screen"].(string)
+	switch op["preset"] {
+	case "diagram":
+		p.diagram = &diagramState{graph: newGraph(), id: id, screen: screen}
+	case "motion":
+		p.motion = &motionState{id: id, screen: screen}
+	case "flow":
+		// `as=` makes it a variant of the saved flow it names: its lines follow.
+		if props, _ := op["props"].(map[string]interface{}); props["as"] != nil {
+			p.flow = newVariant(id, screen)
+		} else {
+			p.flowHead = &flowHead{id: id, screen: screen}
+		}
+	}
+	return op
 }
 
-var blankOrCommentRe = regexp.MustCompile(`^#(\s|$)`)
-var routeRe = regexp.MustCompile(`^>([\w-]+)(?:\s+|$)`)
-var customRe = regexp.MustCompile(`^custom(?:@([\w-]+))?\s+(.*)$`)
-var patchIdRe = regexp.MustCompile(`^([a-zA-Z]+)@([\w-]+)$`)
-var headRe = regexp.MustCompile(`^([a-zA-Z]+)(?:@([\w-]+))?$`)
+// Finish ends the input: a block still open gives what it has now.
+func (p *Parser) Finish() Operation {
+	p.flowHead = nil
+	switch {
+	case p.motion != nil:
+		return p.motionDone("")
+	case p.diagram != nil:
+		return p.diagramDone("")
+	case p.flow != nil:
+		return p.flowDone("")
+	}
+	return nil
+}
+
+var blankOrCommentRe = rx(`^#(\s|$)`)
+var routeRe = rx(`^>([\w-]+)(?:\s+|$)`)
+var customRe = rx(`^custom(?:@([\w-]+))?\s+(.*)$`)
+var patchIdRe = rx(`^([a-z]+)@([\w-]+)$`)
+var headRe = rx(`^([a-z]+)(?:@([\w-]+))?$`)
 
 func (p *Parser) parseLine(src string) Operation {
-	line := strings.TrimRight(src, "\r")
-	body := strings.TrimSpace(line)
+	line := strings.TrimSuffix(src, "\r")
+	body := trim(line)
 	if body == "" || blankOrCommentRe.MatchString(body) {
 		return nil
 	}
@@ -1414,7 +1599,7 @@ func (p *Parser) parseLine(src string) Operation {
 		} else {
 			screen = m[1]
 		}
-		body = strings.TrimLeft(body[len(m[0]):], " \t")
+		body = body[len(m[0]):]
 		if body == "" || blankOrCommentRe.MatchString(body) {
 			p.screen = screen
 			if m[1] == "chat" {
@@ -1425,14 +1610,14 @@ func (p *Parser) parseLine(src string) Operation {
 	}
 
 	if m := customRe.FindStringSubmatch(body); m != nil {
-		var spec interface{}
-		if err := json.Unmarshal([]byte(m[2]), &spec); err != nil {
+		spec, err := readJSON(m[2])
+		if err != nil {
 			return Operation{"op": "error", "screen": screen, "message": "custom: bad JSON (" + err.Error() + ")", "line": line}
 		}
 		id := m[1]
 		if id == "" {
 			p.auto++
-			id = "c" + strconv.Itoa(p.auto)
+			id = "c" + itoa(p.auto)
 		}
 		p.ids[id] = "custom"
 		return Operation{"op": "add", "screen": screen, "preset": "custom", "id": id, "props": map[string]interface{}{"spec": spec}, "line": line}
@@ -1475,9 +1660,9 @@ func (p *Parser) parseLine(src string) Operation {
 		}
 		var props map[string]interface{}
 		if rawPresets[preset] {
-			props = p.rawArgs(preset, body[len(head):])
+			props = rawArgs(preset, body[len(head):])
 		} else {
-			props = p.parseArgs(preset, tokens)
+			props = parseArgs(preset, tokens)
 		}
 		if contains(ROWS, preset) {
 			if kind, ok := props["kind"]; ok {
@@ -1526,7 +1711,7 @@ func (p *Parser) parseLine(src string) Operation {
 		if len(tokens) > 0 && !tokens[0].HasKey && !tokens[0].Quoted && tokens[0].Parts == nil && tokens[0].Text == "app" {
 			return p.appTheme(screen, tokens[1:], line)
 		}
-		return Operation{"op": "theme", "screen": screen, "props": p.parseArgs("theme", tokens), "line": line}
+		return Operation{"op": "theme", "screen": screen, "props": parseArgs("theme", tokens), "line": line}
 	}
 	if head == "talk" {
 		var word string
@@ -1543,10 +1728,16 @@ func (p *Parser) parseLine(src string) Operation {
 		}
 		return Operation{"op": "talk", "screen": screen, "props": map[string]interface{}{"on": word == "on"}, "line": line}
 	}
+	if head == "doing" {
+		return doingLine(screen, tokens, line)
+	}
+	if head == "visual" {
+		return visualLine(screen, tokens, line)
+	}
 	if head == "put" {
 		return p.putLine(screen, tokens, line)
 	}
-	if m := regexp.MustCompile(`^table(@|$)`).FindStringSubmatch(head); m != nil {
+	if head == "table" || strings.HasPrefix(head, "table@") {
 		if len(tokens) > 0 && !tokens[0].Quoted && !tokens[0].HasKey && tokens[0].Raw == "create" {
 			if head != "table" {
 				return Operation{"op": "error", "screen": screen, "message": "table create: takes no @id", "line": line}
@@ -1563,14 +1754,14 @@ func (p *Parser) parseLine(src string) Operation {
 	id := hm[2]
 	if id == "" {
 		p.auto++
-		id = "n" + strconv.Itoa(p.auto)
+		id = "n" + itoa(p.auto)
 	}
 	p.ids[id] = preset
 	var props map[string]interface{}
 	if rawPresets[preset] {
-		props = p.rawArgs(preset, body[len(head):])
+		props = rawArgs(preset, body[len(head):])
 	} else {
-		props = p.parseArgs(preset, tokens)
+		props = parseArgs(preset, tokens)
 	}
 	return Operation{"op": "add", "screen": screen, "preset": preset, "id": id, "props": props, "line": line}
 }
@@ -1584,15 +1775,13 @@ const menuMax = 20
 const menuLabel = 60
 
 func menuID(label string) string {
-	s := strings.ToLower(label)
-	re := regexp.MustCompile(`[^a-z0-9]+`)
-	s = re.ReplaceAllString(s, "-")
-	s = strings.Trim(s, "-")
-	if s == "" {
-		return "item"
+	if s := slug(label, "-"); s != "" {
+		return s
 	}
-	return s
+	return "item"
 }
+
+var menuDoneIDRe = rx(`^[\w-]+$`)
 
 func (p *Parser) menuLine(screen string, tokens []Token, line string) Operation {
 	bad := func(msg string) Operation {
@@ -1618,7 +1807,7 @@ func (p *Parser) menuLine(screen string, tokens []Token, line string) Operation 
 			return bad("menu done: needs an id")
 		}
 		id := name
-		if !regexp.MustCompile(`^[\w-]+$`).MatchString(name) {
+		if !menuDoneIDRe.MatchString(name) {
 			id = menuID(name)
 		}
 		return Operation{"op": "menu", "screen": screen, "id": id, "props": map[string]interface{}{"done": true}, "line": line}
@@ -1634,11 +1823,11 @@ func (p *Parser) menuLine(screen string, tokens []Token, line string) Operation 
 					props[t.Key], _ = t.Value.(string)
 				}
 			}
-		} else if !(!t.Quoted && t.Parts == nil && flagRe.MatchString(t.Raw)) {
+		} else if !(!t.Quoted && t.Parts == nil && flagRe.MatchString(t.Raw)) && t.Text != "" {
 			words = append(words, t.Text)
 		}
 	}
-	label := strings.TrimSpace(strings.Join(words, " "))
+	label := strings.Join(words, " ")
 	if label == "" {
 		return bad("menu: needs a label")
 	}
@@ -1657,7 +1846,7 @@ func (p *Parser) menuLine(screen string, tokens []Token, line string) Operation 
 	return Operation{"op": "menu", "screen": screen, "id": id, "props": out, "line": line}
 }
 
-func menuOf(ops []Operation) map[string]interface{} {
+func MenuOf(ops []Operation) map[string]interface{} {
 	buckets := map[string][]map[string]interface{}{"review": {}, "backlog": {}, "shortcut": {}}
 	for _, o := range ops {
 		if o["op"] != "menu" {
@@ -1682,7 +1871,7 @@ func menuOf(ops []Operation) map[string]interface{} {
 		chars := []rune(label)
 		cut := label
 		if len(chars) > menuLabel {
-			cut = strings.TrimRight(string(chars[:menuLabel-1]), " ") + "…"
+			cut = trimEnd(string(chars[:menuLabel-1])) + "…"
 		}
 		item := map[string]interface{}{"id": id, "label": cut}
 		for k, v := range props {
@@ -1709,7 +1898,7 @@ func menuOf(ops []Operation) map[string]interface{} {
 
 // ---------- theme app ----------
 
-var hexRe = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+var hexRe = rx(`^#[0-9a-fA-F]{6}$`)
 
 func (p *Parser) appTheme(screen string, tokens []Token, line string) Operation {
 	bad := func(msg string) Operation {
@@ -1718,7 +1907,7 @@ func (p *Parser) appTheme(screen string, tokens []Token, line string) Operation 
 	props := map[string]interface{}{"scope": "app"}
 	var words []string
 	styleKeys := []string{"screen", "gallery", "chart", "buttons"}
-	appKeys := []string{"accent", "bg", "radius", "font", "weight", "motion"}
+	appKeys := append([]string{"accent", "bg", "radius", "font", "weight", "motion"}, motionKeyNames...)
 	for _, t := range tokens {
 		if t.HasKey {
 			var v string
@@ -1752,7 +1941,7 @@ func (p *Parser) appTheme(screen string, tokens []Token, line string) Operation 
 			if len(props) > 1 {
 				return bad("reset takes nothing else")
 			}
-		} else if !contains(setNames, name) {
+		} else if !isSet(name) {
 			return bad("no set named " + name)
 		}
 		props["name"] = name
@@ -1763,24 +1952,22 @@ func (p *Parser) appTheme(screen string, tokens []Token, line string) Operation 
 	return Operation{"op": "theme", "screen": screen, "props": props, "line": line}
 }
 
-var setNames = []string{
-	"yui", "candy", "berry", "cherry", "coral", "sunset", "peach", "autumn",
-	"honey", "lemon", "lime", "matcha", "forest", "mint", "teal", "sky",
-	"ocean", "midnight", "lavender", "grape", "slate", "mono", "wizard",
-	"coach", "zen", "studio", "night", "counsel",
-}
-var paperNames = []string{"cream", "paper", "white", "mist", "sand", "blush"}
 var radii = []string{"round", "soft", "square"}
 var fonts = []string{"rounded", "default", "serif", "mono"}
-var weights = []string{"regular", "bold", "heavy"}
+var weights = []string{"regular", "semibold", "bold", "heavy"}
 var motions = []string{"bouncy", "calm", "snappy"}
+
+func isSet(name string) bool {
+	_, ok := setsData[name]
+	return ok
+}
 
 func appKeyValid(key, v string) bool {
 	switch key {
 	case "accent":
-		return hexRe.MatchString(v) || contains(setNames, v)
+		return hexRe.MatchString(v) || isSet(v)
 	case "bg":
-		return hexRe.MatchString(v) || contains(paperNames, v)
+		return hexRe.MatchString(v) || papersData[v] != ""
 	case "radius":
 		return contains(radii, v)
 	case "font":
@@ -1790,13 +1977,13 @@ func appKeyValid(key, v string) bool {
 	case "motion":
 		return contains(motions, v)
 	}
-	return false
+	return contains(motionKeys[key], v)
 }
 
-// ---------- agent tables (parse-level only; no store replay) ----------
+// ---------- agent tables (spec/TABLES.md); the store is in tables.go ----------
 
-var tableNameRe = regexp.MustCompile(`^[a-zA-Z][\w-]*$`)
-var colDefRe = regexp.MustCompile(`^([a-zA-Z_][\w-]*):([a-z]+)(?::(\S+))?$`)
+var tableNameRe = rx(`^[a-zA-Z][\w-]*$`)
+var colDefRe = rx(`^([a-zA-Z_][\w-]*):([a-z]+)(?::(\S+))?$`)
 var tableTypes = []string{"text", "number", "date", "bool"}
 
 func (p *Parser) tableCreate(screen string, tokens []Token, line string) Operation {
@@ -1895,37 +2082,33 @@ func (p *Parser) putLine(screen string, tokens []Token, line string) Operation {
 
 // ---------- top level parse ----------
 
-func parse(text string, known map[string]string) []Operation {
+// Parse reads a whole document at once. `known`: ids that last (NewParser).
+func Parse(text string, known map[string]string) []Operation {
 	p := NewParser(known)
 	var ops []Operation
 	for _, l := range strings.Split(text, "\n") {
-		if op := p.line(l); op != nil {
+		if op := p.Line(l); op != nil {
 			ops = append(ops, op)
 		}
+	}
+	if op := p.Finish(); op != nil {
+		ops = append(ops, op)
 	}
 	return ops
 }
 
-func cleanOp(op Operation) Operation {
-	out := Operation{}
-	for k, v := range op {
-		if k != "line" && k != "message" {
-			out[k] = v
-		}
-	}
-	return out
-}
-
-// StreamParser: feed chunks, get ops for each completed line.
+// StreamParser takes chunks as they arrive and gives ops for every completed line.
 type StreamParser struct {
 	buf string
 	p   *Parser
 }
 
+// NewStreamParser starts a stream; `known` as in NewParser.
 func NewStreamParser(known map[string]string) *StreamParser {
 	return &StreamParser{p: NewParser(known)}
 }
 
+// Push adds a chunk and gives the ops of the lines it completes.
 func (s *StreamParser) Push(chunk string) []Operation {
 	s.buf += chunk
 	var out []Operation
@@ -1936,21 +2119,25 @@ func (s *StreamParser) Push(chunk string) []Operation {
 		}
 		lineSrc := s.buf[:idx]
 		s.buf = s.buf[idx+1:]
-		if op := s.p.line(lineSrc); op != nil {
+		if op := s.p.Line(lineSrc); op != nil {
 			out = append(out, op)
 		}
 	}
 	return out
 }
 
+// Flush finishes the tail: the last line, and a block still open.
 func (s *StreamParser) Flush() []Operation {
 	rest := s.buf
 	s.buf = ""
 	var out []Operation
-	if strings.TrimSpace(rest) != "" {
-		if op := s.p.line(rest); op != nil {
+	if trim(rest) != "" {
+		if op := s.p.Line(rest); op != nil {
 			out = append(out, op)
 		}
+	}
+	if op := s.p.Finish(); op != nil {
+		out = append(out, op)
 	}
 	return out
 }
@@ -1959,7 +2146,8 @@ func (s *StreamParser) Flush() []Operation {
 
 const maxPage = 12
 
-func pageOf(screen string) int {
+// PageOf is the page a screen name is: 2 to 12 for those screens, 1 for every other.
+func PageOf(screen string) int {
 	n, err := strconv.Atoi(screen)
 	if err != nil {
 		return 1
@@ -1973,7 +2161,7 @@ func pageOf(screen string) int {
 	return 1
 }
 
-var stagePresets = []string{"timer", "camera", "mic", "deck", "plan", "game", "flow"}
+var stagePresets = []string{"timer", "camera", "mic", "deck", "plan", "game", "flow", "loop", "drums", "keys", "chords", "tuner"}
 
 func isWorkout(preset string, props map[string]interface{}) bool {
 	if preset != "timer" {
@@ -1982,18 +2170,13 @@ func isWorkout(preset string, props map[string]interface{}) bool {
 	if up, ok := props["up"].(bool); ok && up {
 		return false
 	}
-	rounds := 1.0
-	if r, ok := props["rounds"].(float64); ok {
-		rounds = r
-	}
-	rest := 0.0
-	if r, ok := props["rest"].(float64); ok {
-		rest = r
-	}
-	return rounds > 1 || rest > 0
+	rounds, ok := props["rounds"]
+	return (ok && toNum(rounds) > 1) || toNum(props["rest"]) > 0
 }
 
-func onStage(op Operation, style map[string]interface{}) bool {
+// OnStage says whether an add op opens on the stage. `style` is the agent's
+// style profile (screen=chat|full, gallery=...). Group members follow their head.
+func OnStage(op Operation, style map[string]interface{}) bool {
 	if op == nil || op["op"] != "add" {
 		return false
 	}
@@ -2009,7 +2192,7 @@ func onStage(op Operation, style map[string]interface{}) bool {
 	if isWorkout(preset, props) {
 		return true
 	}
-	if pageOf(scr) != 1 {
+	if PageOf(scr) != 1 {
 		return false
 	}
 	if inline, ok := props["inline"].(bool); ok && inline {
@@ -2027,20 +2210,21 @@ func onStage(op Operation, style map[string]interface{}) bool {
 		return true
 	}
 	if preset == "gallery" {
-		layout, ok := props["layout"].(string)
+		layout, ok := props["layout"]
 		if !ok {
-			layout, _ = style["gallery"].(string)
+			layout = style["gallery"]
 		}
 		return layout == "row3d"
 	}
 	return false
 }
 
-func talking(ops []Operation) []int {
+// Talking is the pages whose composer is on after these ops, in number order.
+func Talking(ops []Operation) []int {
 	on := map[int]bool{}
 	for _, o := range ops {
 		scr, _ := o["screen"].(string)
-		n := pageOf(scr)
+		n := PageOf(scr)
 		if n == 1 {
 			continue
 		}
@@ -2066,41 +2250,41 @@ func talking(ops []Operation) []int {
 
 // ---------- typed / attach ----------
 
-func typedBody(screen string, words string) string {
-	if pageOf(screen) == 1 {
+func TypedBody(screen string, words string) string {
+	if PageOf(screen) == 1 {
 		return words
 	}
 	return "[yui] screen=" + screen + "\n" + words
 }
 
-var readTypedRe = regexp.MustCompile(`^\[yui\] screen=(\S+)\r?\n`)
+var readTypedRe = rx(`^\[yui\] screen=(\S+)\r?\n`)
 
-func readTyped(body string) (screen, words string, ok bool) {
+func ReadTyped(body string) (screen, words string, ok bool) {
 	m := readTypedRe.FindStringSubmatchIndex(body)
 	if m == nil {
 		return "", "", false
 	}
 	scr := body[m[2]:m[3]]
-	if pageOf(scr) == 1 {
+	if PageOf(scr) == 1 {
 		return "", "", false
 	}
 	return scr, body[m[1]:], true
 }
 
-var attachSectionRe = regexp.MustCompile(`^[a-z]{1,20}$`)
-var attachIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
-var attachRevRe = regexp.MustCompile(`^[A-Za-z0-9]{1,64}$`)
+var attachSectionRe = rx(`^[a-z]{1,20}$`)
+var attachIDRe = rx(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
+var attachRevRe = rx(`^[A-Za-z0-9]{1,64}$`)
 
-func attachBody(section, id, rev, words string) string {
+func AttachBody(section, id, rev, words string) string {
 	if !attachSectionRe.MatchString(section) || !attachIDRe.MatchString(id) || strings.Contains(id, "..") || !attachRevRe.MatchString(rev) {
 		return words
 	}
 	return "[yui] attach section=" + section + " id=" + id + " rev=" + rev + "\n" + words
 }
 
-var readAttachRe = regexp.MustCompile(`^\[yui\] attach section=(\S+) id=(\S+) rev=(\S+)\r?\n`)
+var readAttachRe = rx(`^\[yui\] attach section=(\S+) id=(\S+) rev=(\S+)\r?\n`)
 
-func readAttach(body string) (section, id, rev, words string, ok bool) {
+func ReadAttach(body string) (section, id, rev, words string, ok bool) {
 	m := readAttachRe.FindStringSubmatchIndex(body)
 	if m == nil {
 		return "", "", "", "", false
@@ -2109,68 +2293,60 @@ func readAttach(body string) (section, id, rev, words string, ok bool) {
 	id = body[m[4]:m[5]]
 	rev = body[m[6]:m[7]]
 	words = body[m[1]:]
-	if attachBody(section, id, rev, "") == "" {
+	if AttachBody(section, id, rev, "") == "" {
 		return "", "", "", "", false
 	}
 	return section, id, rev, words, true
 }
 
-// ---------- minimal state reduction (rows check only) ----------
+// ---------- timeline rows ----------
 
-type stateComp struct {
-	id     string
-	preset string
-	props  map[string]interface{}
-	seq    int
-}
+// TimelineRow is one row of a timeline: its id and its kind (done, now or next).
+type TimelineRow struct{ ID, Kind string }
 
-type miniState struct {
-	screens map[string][]*stateComp
-	seq     int
-}
-
-func newMiniState() *miniState {
-	return &miniState{screens: map[string][]*stateComp{"1": {}}}
-}
-
-func (s *miniState) apply(op Operation) {
-	opv, _ := op["op"].(string)
-	scr, _ := op["screen"].(string)
-	switch opv {
-	case "add":
-		s.seq++
-		id, _ := op["id"].(string)
-		preset, _ := op["preset"].(string)
-		props, _ := op["props"].(map[string]interface{})
-		s.screens[scr] = append(s.screens[scr], &stateComp{id: id, preset: preset, props: props, seq: s.seq})
-	case "patch":
-		target, _ := op["target"].(string)
-		props, _ := op["props"].(map[string]interface{})
-		var hit *stateComp
-		for _, list := range s.screens {
-			for _, c := range list {
-				if c.id == target || c.preset == target {
-					if hit == nil || c.seq > hit.seq {
-						hit = c
-					}
-				}
-			}
-		}
-		if hit != nil {
-			if kind, ok := props["kind"].(string); ok && contains(ROWS, hit.preset) && contains(ROWS, kind) {
-				hit.preset = kind
-			}
-			for k, v := range props {
-				if k == "kind" {
-					continue
-				}
-				if hit.props == nil {
-					hit.props = map[string]interface{}{}
-				}
-				hit.props[k] = v
-			}
-		}
-	case "clear":
-		s.screens[scr] = nil
+// TimelineRows is a timeline's rows after these ops land on an empty screen
+// (spec/YL.md section 4, timeline, Moving a row), in line order. A patch lands
+// on the newest id or preset match; `kind=` re-kinds a row in place.
+func TimelineRows(ops []Operation) []TimelineRow {
+	type part struct {
+		screen string
+		row    *TimelineRow
 	}
+	var parts []part
+	for _, o := range ops {
+		screen, _ := o["screen"].(string)
+		switch o["op"] {
+		case "add":
+			id, _ := o["id"].(string)
+			preset, _ := o["preset"].(string)
+			parts = append(parts, part{screen, &TimelineRow{id, preset}})
+		case "patch":
+			props, _ := o["props"].(map[string]interface{})
+			kind, _ := props["kind"].(string)
+			for i := len(parts) - 1; i >= 0; i-- {
+				r := parts[i].row
+				if r.ID == o["target"] || r.Kind == o["target"] {
+					if contains(ROWS, r.Kind) && contains(ROWS, kind) {
+						r.Kind = kind
+					}
+					break
+				}
+			}
+		case "clear":
+			var kept []part
+			for _, p := range parts {
+				if p.screen != screen {
+					kept = append(kept, p)
+				}
+			}
+			parts = kept
+		}
+	}
+	var out []TimelineRow
+	for _, p := range parts {
+		if contains(ROWS, p.row.Kind) {
+			out = append(out, *p.row)
+		}
+	}
+	return out
 }

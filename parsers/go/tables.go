@@ -1,9 +1,9 @@
 // Agent tables (spec/TABLES.md). Port of site/lib/yl/tables.mjs.
-package main
+package yuilines
 
 import (
 	"encoding/json"
-	"regexp"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -23,12 +23,12 @@ const (
 	limitMaxLimit = 500
 )
 
-var storeNameRe = regexp.MustCompile(`^[A-Za-z][\w-]*$`)
-var storeColRe = regexp.MustCompile(`^[A-Za-z_][\w-]*$`)
-var storeNumberRe = regexp.MustCompile(`^-?\d+(\.\d+)?$`)
-var storeDayRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
-var storeStampRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$`)
-var storeRelRe = regexp.MustCompile(`^(?i)today(?:([+-])(\d{1,4}))?$`)
+var storeNameRe = rx(`^[A-Za-z][\w-]*$`)
+var storeColRe = rx(`^[A-Za-z_][\w-]*$`)
+var storeNumberRe = rx(`^-?\d+(\.\d+)?$`)
+var storeDayRe = rx(`^\d{4}-\d{2}-\d{2}$`)
+var storeStampRe = rx(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$`)
+var storeRelRe = rx(`^(?i)today(?:([+-])(\d{1,4}))?$`)
 
 type Column struct {
 	Name string
@@ -60,11 +60,12 @@ func (t *Table) copy() *Table {
 	return &Table{Name: t.Name, Cols: cols, Rows: rows, Order: order, Next: t.Next}
 }
 
+// Store holds one agent's tables. Every function gives a new store and leaves its own alone.
 type Store struct {
 	Tables map[string]*Table
 }
 
-func emptyStore() *Store { return &Store{Tables: map[string]*Table{}} }
+func EmptyStore() *Store { return &Store{Tables: map[string]*Table{}} }
 
 func (s *Store) copy() *Store {
 	out := &Store{Tables: map[string]*Table{}}
@@ -74,9 +75,10 @@ func (s *Store) copy() *Store {
 	return out
 }
 
-type storeCtx struct {
-	today string
-	now   string
+// StoreCtx is the phone's date and time, for the date words. Empty means this device's.
+type StoreCtx struct {
+	Today string // YYYY-MM-DD
+	Now   string // YYYY-MM-DDTHH:MM
 }
 
 func localToday() string { return time.Now().Format("2006-01-02") }
@@ -102,7 +104,7 @@ func realDate(s string) bool {
 }
 
 // cell converts one value into a column's type. Returns (value, errMsg).
-func cellValue(typ string, v interface{}, ctx storeCtx) (interface{}, string) {
+func cellValue(typ string, v interface{}, ctx StoreCtx) (interface{}, string) {
 	if v == nil {
 		return nil, ""
 	}
@@ -119,7 +121,7 @@ func cellValue(typ string, v interface{}, ctx storeCtx) (interface{}, string) {
 	switch typ {
 	case "text":
 		s := toStr(v)
-		if len(s) > limitText {
+		if jsLen(s) > limitText {
 			return nil, "text over " + strconv.Itoa(limitText) + " characters"
 		}
 		return s, ""
@@ -127,14 +129,14 @@ func cellValue(typ string, v interface{}, ctx storeCtx) (interface{}, string) {
 		if f, ok := v.(float64); ok {
 			return f, ""
 		}
-		if s, ok := v.(string); ok && storeNumberRe.MatchString(strings.TrimSpace(s)) {
-			f, _ := strconv.ParseFloat(strings.TrimSpace(s), 64)
+		if s, ok := v.(string); ok && storeNumberRe.MatchString(trim(s)) {
+			f, _ := strconv.ParseFloat(trim(s), 64)
 			return f, ""
 		}
 		return nil, `"` + toStr(v) + `" is not a number`
 	case "date":
-		s := strings.TrimSpace(toStr(v))
-		today := ctx.today
+		s := trim(toStr(v))
+		today := ctx.Today
 		if today == "" {
 			today = localToday()
 		}
@@ -149,7 +151,7 @@ func cellValue(typ string, v interface{}, ctx storeCtx) (interface{}, string) {
 			return today, ""
 		}
 		if strings.ToLower(s) == "now" {
-			now := ctx.now
+			now := ctx.Now
 			if now == "" {
 				now = localNow()
 			}
@@ -188,7 +190,7 @@ func opCols(op Operation) []Column {
 	return out
 }
 
-func storeCreate(store *Store, op Operation, ctx storeCtx) (*Store, string) {
+func storeCreate(store *Store, op Operation, ctx StoreCtx) (*Store, string) {
 	name, _ := op["name"].(string)
 	cols := opCols(op)
 	if !storeNameRe.MatchString(name) || len(name) > limitName {
@@ -261,7 +263,7 @@ func storeCreate(store *Store, op Operation, ctx storeCtx) (*Store, string) {
 	return next, ""
 }
 
-func storePut(store *Store, op Operation, ctx storeCtx) (*Store, string) {
+func storePut(store *Store, op Operation, ctx StoreCtx) (*Store, string) {
 	tableName, _ := op["table"].(string)
 	t0 := store.Tables[tableName]
 	if t0 == nil {
@@ -271,7 +273,7 @@ func storePut(store *Store, op Operation, ctx storeCtx) (*Store, string) {
 	var keyStr string
 	if hasKey {
 		keyStr = toStr(keyRaw)
-		if len(keyStr) == 0 || len(keyStr) > limitKey {
+		if len(keyStr) == 0 || jsLen(keyStr) > limitKey {
 			return store, "put: a key is 1 to " + strconv.Itoa(limitKey) + " characters"
 		}
 	}
@@ -348,7 +350,7 @@ func storePut(store *Store, op Operation, ctx storeCtx) (*Store, string) {
 	return next, ""
 }
 
-func storeWrite(store *Store, op Operation, ctx storeCtx) (*Store, string) {
+func storeWrite(store *Store, op Operation, ctx StoreCtx) (*Store, string) {
 	switch op["op"] {
 	case "table":
 		return storeCreate(store, op, ctx)
@@ -358,13 +360,15 @@ func storeWrite(store *Store, op Operation, ctx storeCtx) (*Store, string) {
 	return store, ""
 }
 
-type replayError struct {
-	line    string
-	message string
+// ReplayError is a write line the store refused.
+type ReplayError struct {
+	Line    string
+	Message string
 }
 
-func replay(store *Store, ops []Operation, ctx storeCtx) (*Store, []replayError) {
-	var errs []replayError
+// Replay applies ops onto a store; only `table create` and `put` count.
+func Replay(store *Store, ops []Operation, ctx StoreCtx) (*Store, []ReplayError) {
+	var errs []ReplayError
 	for _, op := range ops {
 		if op["op"] != "table" && op["op"] != "put" {
 			continue
@@ -372,7 +376,7 @@ func replay(store *Store, ops []Operation, ctx storeCtx) (*Store, []replayError)
 		next, errMsg := storeWrite(store, op, ctx)
 		if errMsg != "" {
 			line, _ := op["line"].(string)
-			errs = append(errs, replayError{line: line, message: errMsg})
+			errs = append(errs, ReplayError{Line: line, Message: errMsg})
 		}
 		store = next
 	}
@@ -381,7 +385,7 @@ func replay(store *Store, ops []Operation, ctx storeCtx) (*Store, []replayError)
 
 // ---------- query ----------
 
-var clauseRe = regexp.MustCompile(`^([A-Za-z_][\w-]*)\s*(>=|<=|!=|=|>|<|~)\s*(.*)$`)
+var clauseRe = rx(`^([A-Za-z_][\w-]*)\s*(>=|<=|!=|=|>|<|~)\s*(.*)$`)
 var aggNames = []string{"sum", "avg", "min", "max"}
 
 func cmpVal(a, b interface{}) int {
@@ -443,11 +447,12 @@ func queryAsList(v interface{}) []string {
 	return out
 }
 
-func queryResult(store *Store, props map[string]interface{}, ctx storeCtx) map[string]interface{} {
-	name, _ := props["table"].(string)
-	t := store.Tables[name]
+// Query runs a query's props (Resolve("query", props)) against a store. Gives
+// {cols, rows, keys, count}, {missing: name} or {error}.
+func Query(store *Store, props map[string]interface{}, ctx StoreCtx) map[string]interface{} {
+	t := store.Tables[toStr(props["table"])]
 	if t == nil {
-		return map[string]interface{}{"missing": name}
+		return map[string]interface{}{"missing": props["table"]}
 	}
 	colOf := func(n string) *Column {
 		if strings.ToLower(n) == "key" {
@@ -473,7 +478,7 @@ func queryResult(store *Store, props map[string]interface{}, ctx storeCtx) map[s
 			return map[string]interface{}{"error": `where: no column "` + m[1] + `"`}
 		}
 		op := m[2]
-		raw := strings.TrimSpace(m[3])
+		raw := trim(m[3])
 		cname := c.Name
 		if raw == "" {
 			if op != "=" && op != "!=" {
@@ -568,12 +573,14 @@ func queryResult(store *Store, props map[string]interface{}, ctx storeCtx) map[s
 			aggs = append(aggs, aggSpec{agg: a, n: n})
 		}
 	}
-	_, hasCount := props["count"]
-	countTrue, _ := props["count"].(bool)
-	groupVal, hasGroup := props["group"]
-	groupStr, _ := groupVal.(string)
+	countTrue := truthy(props["count"])
+	hasGroup := props["group"] != nil
+	groupStr := ""
+	if hasGroup {
+		groupStr = toStr(props["group"])
+	}
 
-	if len(aggs) > 0 || (hasCount && countTrue) || (hasGroup && groupStr != "") {
+	if len(aggs) > 0 || countTrue || hasGroup {
 		keyed = false
 		var g *Column
 		if hasGroup && groupStr != "" {
@@ -776,23 +783,9 @@ func queryResult(store *Store, props map[string]interface{}, ctx storeCtx) map[s
 
 	count := len(rows)
 	lim := limitLimit
-	if lv, ok := props["limit"]; ok {
-		var f float64
-		got := false
-		switch x := lv.(type) {
-		case float64:
-			f = x
-			got = true
-		case string:
-			if x != "" {
-				if parsed, err := strconv.ParseFloat(x, 64); err == nil {
-					f = parsed
-					got = true
-				}
-			}
-		}
-		if got {
-			lim = int(f)
+	if v := props["limit"]; v != nil && v != "" {
+		if f := toNum(v); !math.IsNaN(f) && !math.IsInf(f, 0) {
+			lim = int(math.Floor(math.Max(0, math.Min(limitMaxLimit, f))))
 		}
 	}
 	if lim > limitMaxLimit {
@@ -834,13 +827,4 @@ func queryResult(store *Store, props map[string]interface{}, ctx storeCtx) map[s
 	return map[string]interface{}{"cols": colsOut, "rows": outRows, "keys": keys, "count": float64(count)}
 }
 
-func round6(f float64) float64 {
-	return float64(int64(f*1e6+sign(f)*0.5)) / 1e6
-}
-
-func sign(f float64) float64 {
-	if f < 0 {
-		return -1
-	}
-	return 1
-}
+func round6(f float64) float64 { return math.Floor(f*1e6+0.5) / 1e6 }
